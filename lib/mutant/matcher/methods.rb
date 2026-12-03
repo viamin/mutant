@@ -51,10 +51,6 @@ module Mutant
       # super chain so a class implementation remains a candidate without
       # treating the wrapper as owned by the class.
       #
-      # Recursion (rather than reassignment in a loop) is used so a mutation
-      # dropping the +super_method+ call fails fast via a stack overflow
-      # instead of hanging the process in an infinite loop.
-      #
       # @param [Symbol] method_name
       #
       # @return [Method, UnboundMethod, nil]
@@ -68,9 +64,13 @@ module Mutant
       #
       # @return [Method, UnboundMethod, nil]
       def owned_method(method)
-        return method if method.nil? || method.owner.equal?(candidate_scope)
+        candidate_scope.ancestors.each do
+          return method if method.nil? || method.owner.equal?(candidate_scope)
 
-        owned_method(method.super_method)
+          method = method.super_method
+        end
+
+        nil
       end
 
       # Candidate method names on target scope
