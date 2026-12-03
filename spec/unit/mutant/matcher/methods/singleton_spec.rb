@@ -14,6 +14,13 @@ RSpec.describe Mutant::Matcher::Methods::Singleton, '#call' do
     Class.new do
       extend parent
 
+      singleton_class.prepend(Module.new do
+        def method_a
+          super
+          :wrapper
+        end
+      end)
+
       def self.method_a; end
 
       def self.method_b; end
@@ -31,6 +38,12 @@ RSpec.describe Mutant::Matcher::Methods::Singleton, '#call' do
 
   let(:subjects) { [subject_a, subject_b, subject_c] }
 
+  def class_implementation(method_name)
+    method = class_under_test.method(method_name)
+    method = method.super_method until method.owner.equal?(class_under_test.singleton_class)
+    method
+  end
+
   before do
     matcher = Mutant::Matcher::Method::Singleton
 
@@ -40,12 +53,12 @@ RSpec.describe Mutant::Matcher::Methods::Singleton, '#call' do
       method_c: subject_c
     }.each do |method, subject|
       allow(matcher).to receive(:new)
-        .with(class_under_test, class_under_test.method(method))
+        .with(class_under_test, class_implementation(method))
         .and_return(Mutant::Matcher::Static.new([subject]))
     end
   end
 
-  it 'returns expected subjects' do
+  it 'returns expected subjects without matching inherited or prepended methods' do
     expect(object.call(env)).to eql(subjects)
   end
 end
