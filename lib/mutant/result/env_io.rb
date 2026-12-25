@@ -41,7 +41,7 @@ module Mutant
           }.tap do |result|
             next unless config.test_outcome_analysis?
 
-            result['test_outcome_analysis'] = TestOutcomeAnalysis.new(env_result, ref).call
+            add_test_outcome_analysis(result, ref)
           end
         end
 
@@ -58,6 +58,18 @@ module Mutant
 
         def all_mutation_results
           env_result.subject_results.flat_map(&:mutation_results)
+        end
+
+        def add_test_outcome_analysis(result, ref)
+          analysis = TestOutcomeAnalysis.new(env_result, ref).call
+
+          result.merge!(
+            'analysis_complete'     => analysis.fetch('analysis_complete'),
+            'executed_mutations'    => all_mutation_results.length,
+            'skipped_mutations'     => analysis.fetch('skipped_mutations'),
+            'test_outcome_analysis' => analysis,
+            'total_mutations'       => env_result.env.mutations.length
+          )
         end
 
         def serialize_alive(mutation_result)

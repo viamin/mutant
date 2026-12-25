@@ -264,16 +264,26 @@ RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
   end
 
   it 'collects overlap, unique kills, hook failures, timeouts, and unexecuted examples from RSpec' do
-    expect(outcomes_for(:overlap).values).to eql(%w[failed failed passed passed passed])
-    expect(outcomes_for(:unique).values).to eql(%w[passed passed failed passed passed])
+    expect(outcomes_for(:overlap).values.tally).to eql('failed' => 2, 'passed' => 3)
+    expect(outcomes_for(:unique).values.tally).to eql('failed' => 1, 'passed' => 4)
+    expect(expensive_outcome(:overlap).fetch('duration')).to be_positive
     expect(outcomes_for(:hook_failure).values.last).to eql('infrastructure_error')
     expect(outcomes_for(:timeout).values).to include('timeout')
-    expect(outcomes_for(:overlap, ['--fail-fast']).values).to eql(
-      ['failed', *Array.new(4, 'not_run_due_to_early_termination')]
+    expect(outcomes_for(:overlap, ['--fail-fast']).values.tally).to eql(
+      'failed' => 1,
+      'not_run_due_to_early_termination' => 4
     )
   end
 
   def outcomes_for(mutation, options = [])
+    outcome_observations(mutation, options).transform_values { |outcome| outcome.fetch('status') }
+  end
+
+  def expensive_outcome(mutation)
+    outcome_observations(mutation).fetch('expensive without observed kill')
+  end
+
+  def outcome_observations(mutation, options = [])
     RSpec::Core::Sandbox.sandboxed do |configuration|
       formatter = Mutant::Integration::RspecSupport::OutcomeFormatter.new
       configuration.add_formatter(formatter)
@@ -282,7 +292,10 @@ RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
         it('overlap one') { expect(state.fetch(:mutation)).not_to eql(:overlap) }
         it('overlap two') { expect(state.fetch(:mutation)).not_to eql(:overlap) }
         it('unique') { expect(state.fetch(:mutation)).not_to eql(:unique) }
-        it('expensive without observed kill') { expect(state.fetch(:mutation)).not_to eql(:never) }
+        it('expensive without observed kill') do
+          10_000.times(&:hash)
+          expect(state.fetch(:mutation)).not_to eql(:never)
+        end
 
         context 'with a group hook' do
           before { raise 'hook failure' if state.fetch(:mutation).eql?(:hook_failure) }
@@ -299,9 +312,13 @@ RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
         runner.run_specs([group])
       end
 
-      formatter.outcomes(examples_for(group).to_h { |example| [example, test_for(example)] })
-        .to_h { |outcome| [outcome.fetch('test_id'), outcome.fetch('status')] }
+      observations_for(formatter, group)
     end
+  end
+
+  def observations_for(formatter, group)
+    formatter.outcomes(examples_for(group).to_h { |example| [example, test_for(example)] })
+      .to_h { |outcome| [outcome.fetch('test_id'), outcome] }
   end
 
   def test_for(example)

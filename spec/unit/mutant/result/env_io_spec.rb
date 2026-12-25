@@ -481,4 +481,53 @@ RSpec.describe Mutant::Result::Env::IO do
       expect(loaded['errored_mutations']).to be_a(Array)
     end
   end
+
+  context 'with bounded test outcome analysis' do
+    let(:analysis) { Mutant::TestOutcomeAnalysis.new(max_mutations: 4, max_tests: 2, max_workers: 1, max_seconds: 1) }
+    let(:config) do
+      instance_double(
+        Mutant::Config,
+        open3:                  Open3,
+        pathname:               Pathname,
+        results_dir:            results_dir,
+        reporter:               instance_double(Mutant::Reporter),
+        since_revision:         since_revision,
+        test_outcome_analysis:  analysis,
+        test_outcome_analysis?: true
+      )
+    end
+    let(:env) do
+      instance_double(
+        Mutant::Env,
+        config:    config,
+        mutations: Array.new(6, Object.new),
+        subjects:  [subject_a]
+      )
+    end
+    let(:serialized_analysis) do
+      {
+        'analysis_complete' => false,
+        'skipped_mutations' => 2
+      }
+    end
+
+    before do
+      allow(Mutant::Result::Env::IO::TestOutcomeAnalysis).to receive(:new)
+        .with(env_result, kind_of(String))
+        .and_return(instance_double(Mutant::Result::Env::IO::TestOutcomeAnalysis, call: serialized_analysis))
+    end
+
+    it 'distinguishes the full mutation universe from the executed subset' do
+      object.call
+      file = Dir.glob(results_dir.join('*.yml')).fetch(0)
+      loaded = YAML.safe_load_file(file, permitted_classes: [Symbol, Time])
+
+      expect(loaded).to include(
+        'analysis_complete'  => false,
+        'executed_mutations' => 4,
+        'skipped_mutations'  => 2,
+        'total_mutations'    => 6
+      )
+    end
+  end
 end
