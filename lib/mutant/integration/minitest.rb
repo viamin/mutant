@@ -98,6 +98,7 @@ module Mutant
 
         Result::Test.new(
           passed:  reporter.passed?,
+          outcomes: EMPTY_ARRAY,
           tests:   tests,
           output:  output.read,
           runtime: Timer.now - start

@@ -29,6 +29,7 @@ RSpec.describe Mutant::Runner do
       kernel:             kernel,
       mutex:              mutex,
       reporter:           reporter,
+      test_outcome_analysis?: false,
       thread:             thread
     )
   end

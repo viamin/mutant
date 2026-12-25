@@ -38,6 +38,9 @@ module Mutant
         opts.separator('Options:')
 
         opts.on('--use INTEGRATION', 'Use INTEGRATION to kill mutations', &method(:setup_integration))
+        opts.on('--test-outcomes', 'Collect bounded per-example RSpec mutation outcomes') do
+          with(test_outcome_analysis: TestOutcomeAnalysis::DEFAULT)
+        end
       end
 
       def add_filter_options(opts)

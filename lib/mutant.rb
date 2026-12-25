@@ -7,6 +7,7 @@ require 'concord'
 require 'diff/lcs'
 require 'diff/lcs/hunk'
 require 'digest/sha1'
+require 'digest/sha2'
 require 'etc'
 require 'equalizer'
 require 'ice_nine'
@@ -22,6 +23,7 @@ require 'procto'
 require 'regexp_parser'
 require 'set'
 require 'stringio'
+require 'timeout'
 require 'mutant/regexp_parser_compat'
 
 module Warning
@@ -212,6 +214,7 @@ require 'mutant/expression/methods'
 require 'mutant/expression/namespace'
 require 'mutant/expression/source_path'
 require 'mutant/test'
+require 'mutant/test_outcome_analysis'
 require 'mutant/timer'
 require 'mutant/integration'
 require 'mutant/selector'
@@ -290,6 +293,7 @@ module Mutant
       requires:           EMPTY_ARRAY,
       results_dir:        Pathname.new('.mutant/results'),
       since_revision:     nil,
+      test_outcome_analysis: nil,
       thread:             Thread,
       zombie:             false
     )

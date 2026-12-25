@@ -237,6 +237,7 @@ RSpec.describe Mutant::CLI do
 
         Options:
                 --use INTEGRATION            Use INTEGRATION to kill mutations
+                --test-outcomes              Collect bounded per-example RSpec mutation outcomes
                 --include-subject EXPRESSION Add EXPRESSION to the configured subject matcher list
                 --ignore-subject EXPRESSION  Ignore subjects that match EXPRESSION as prefix
                 --since REVISION             Only select subjects touched since REVISION
@@ -846,6 +847,7 @@ RSpec.describe Mutant::CLI do
 
             Options:
                     --use INTEGRATION            Use INTEGRATION to kill mutations
+                    --test-outcomes              Collect bounded per-example RSpec mutation outcomes
                     --include-subject EXPRESSION Add EXPRESSION to the configured subject matcher list
                     --ignore-subject EXPRESSION  Ignore subjects that match EXPRESSION as prefix
                     --since REVISION             Only select subjects touched since REVISION

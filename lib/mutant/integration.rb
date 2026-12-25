@@ -69,6 +69,7 @@ module Mutant
       def call(tests)
         Result::Test.new(
           output:  '',
+          outcomes: EMPTY_ARRAY,
           passed:  true,
           runtime: 0.0,
           tests:   tests

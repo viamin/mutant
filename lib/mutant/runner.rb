@@ -84,11 +84,11 @@ module Mutant
     def mutation_test_config
       Parallel::Config.new(
         condition_variable: config.condition_variable,
-        jobs:               config.jobs,
+        jobs:               jobs,
         mutex:              config.mutex,
         processor:          env.method(:kill),
         sink:               mutation_sink,
-        source:             Parallel::Source::Array.new(env.mutations),
+        source:             Parallel::Source::Array.new(mutations),
         thread:             config.thread
       )
     end
@@ -104,6 +104,18 @@ module Mutant
     def config
       env.config
     end
+
+      def mutations
+        return env.mutations unless config.test_outcome_analysis?
+
+        env.mutations.first(config.test_outcome_analysis.max_mutations)
+      end
+
+      def jobs
+        return config.jobs unless config.test_outcome_analysis?
+
+        [config.jobs, config.test_outcome_analysis.max_workers].min
+      end
 
   end # Runner
 end # Mutant

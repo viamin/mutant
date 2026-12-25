@@ -122,6 +122,7 @@ module SharedContext
     let(:mutation_a_test_result) do
       Mutant::Result::Test.new(
         tests:   [test_a],
+        outcomes: Mutant::EMPTY_ARRAY,
         passed:  false,
         runtime: 1.0,
         output:  'mutation a test result output'
@@ -131,6 +132,7 @@ module SharedContext
     let(:mutation_b_test_result) do
       Mutant::Result::Test.new(
         tests:   [test_a],
+        outcomes: Mutant::EMPTY_ARRAY,
         passed:  false,
         runtime: 1.0,
         output:  'mutation b test result output'

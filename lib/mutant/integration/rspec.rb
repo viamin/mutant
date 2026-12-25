@@ -10,31 +10,35 @@ module Mutant
 
       EXIT_SUCCESS         = 0
       CLI_OPTIONS          = IceNine.deep_freeze(%w[spec --fail-fast])
+      ANALYSIS_CLI_OPTIONS = IceNine.deep_freeze(%w[spec])
 
       private_constant(*constants(false))
 
       class State
-        define_method(:initialize) do |examples:, output:, runner:|
+        define_method(:initialize) do |examples:, formatter:, output:, runner:|
           @examples = examples
+          @formatter = formatter
           @output   = output
           @runner   = runner
         end
 
-        attr_reader :examples, :output, :runner
+        attr_reader :examples, :formatter, :output, :runner
       end
       private_constant :State
 
       define_method(:initialize) do |*arguments|
         super(*arguments)
         @state = State.new(
-          examples: RspecSupport::Examples.build(expression_parser: expression_parser, world: RSpec.world),
-          output:   StringIO.new,
-          runner:   RSpec::Core::Runner.new(RSpec::Core::ConfigurationOptions.new(CLI_OPTIONS))
+          examples:  RspecSupport::Examples.build(expression_parser: expression_parser, world: RSpec.world),
+          formatter: RspecSupport::OutcomeFormatter.new,
+          output:    StringIO.new,
+          runner:    RSpec::Core::Runner.new(RSpec::Core::ConfigurationOptions.new(cli_options))
         )
       end
 
       def setup
         RSpec::Matchers.prepend(RspecSupport::Matchers)
+        RSpec.configuration.add_formatter(formatter) if test_outcome_analysis?
         runner.setup($stderr, output)
         self
       end
@@ -42,7 +46,8 @@ module Mutant
 
       # rubocop:disable MethodLength
       def call(tests)
-        selected_examples = tests.map(&examples.method(:fetch))
+        selected_tests    = test_outcome_analysis? ? tests.first(max_tests) : tests
+        selected_examples = selected_tests.map(&examples.method(:fetch))
         examples.filter(selected_examples)
         start = Timer.now
         passed = run_specs.equal?(EXIT_SUCCESS)
@@ -50,9 +55,10 @@ module Mutant
 
         result_attributes = {
           output:  output.read,
+          outcomes: outcomes(selected_tests),
           passed:  passed,
           runtime: Timer.now - start,
-          tests:   tests
+          tests:   test_outcome_analysis? ? selected_tests : tests
         }
 
         Result::Test.new(result_attributes)
@@ -69,6 +75,30 @@ module Mutant
         state.output
       end
 
+      def formatter
+        state.formatter
+      end
+
+      def cli_options
+        test_outcome_analysis? ? ANALYSIS_CLI_OPTIONS : CLI_OPTIONS
+      end
+
+      def max_tests
+        return Float::INFINITY unless test_outcome_analysis?
+
+        config.test_outcome_analysis.max_tests
+      end
+
+      def outcomes(selected_tests)
+        return EMPTY_ARRAY unless test_outcome_analysis?
+
+        formatter.outcomes(selected_tests.map { |test| [examples.fetch(test), test] }.to_h)
+      end
+
+      def test_outcome_analysis?
+        config.test_outcome_analysis?
+      end
+
       def runner
         state.runner
       end
@@ -78,9 +108,14 @@ module Mutant
       end
 
       def run_specs
-        runner.run_specs(examples.ordered_groups)
+        return runner.run_specs(examples.ordered_groups) unless test_outcome_analysis?
+
+        Timeout.timeout(config.test_outcome_analysis.max_seconds) { runner.run_specs(examples.ordered_groups) }
       rescue SystemExit => exception
         exception.status
+      rescue Timeout::Error
+        formatter.timeout!
+        1
       end
 
       attr_reader :state
@@ -92,7 +127,7 @@ module Mutant
       DESCRIPTION_CANDIDATE = /\A(?<expression>[^ ]+)(?: )?/.freeze
       EXAMPLE_METHODS     = IceNine.deep_freeze(%i[example it scenario specify])
       EXPECTATION_METHODS = IceNine.deep_freeze(%i[not_to to to_not])
-      TEST_ID_FORMAT      = 'rspec:%<index>d:%<location>s/%<description>s'
+      TEST_ID_FORMAT      = 'rspec:%<digest>s:%<location>s/%<description>s'
 
       def self.cover_annotation?(expected)
         case expected
@@ -173,24 +208,59 @@ module Mutant
         end
 
         def index
-          @index ||= available_examples.each_with_index.each_with_object({}) do |(example, example_index), tests|
-            tests[parse_test(example, example_index)] = example
+          @index ||= available_examples.each_with_object({}) do |example, tests|
+            tests[parse_test(example)] = example
           end
         end
 
-        def parse_test(example, example_index)
+        def parse_test(example, *)
           metadata = example.metadata
 
           test_attributes = {
             expression: resolver.(metadata),
             id:         TEST_ID_FORMAT % {
-              index:       example_index,
+              digest:      Digest::SHA256.hexdigest([metadata.fetch(:location), metadata.fetch(:full_description)].join("\0")),
               location:    metadata.fetch(:location),
               description: metadata.fetch(:full_description)
             }
           }
 
           Test.new(test_attributes)
+        end
+      end
+
+      # Records RSpec notifications without changing how RSpec runs examples.
+      class OutcomeFormatter
+        RSpec::Core::Formatters.register(self, :example_failed, :example_passed, :example_pending)
+
+        def initialize(*)
+          @events = {}
+          @incomplete_status = 'not_run_due_to_early_termination'
+        end
+
+        def example_failed(notification) = record(notification.example, 'failed')
+        def example_passed(notification) = record(notification.example, 'passed')
+        def example_pending(notification) = record(notification.example, 'infrastructure_error')
+
+        def outcomes(index)
+          index.map do |example, test|
+            @events.fetch(example) { { 'status' => @incomplete_status } }
+              .merge('test_id' => test.id)
+          end
+        end
+
+        def timeout!
+          @incomplete_status = 'timeout'
+        end
+
+      private
+
+        def record(example, status)
+          @events[example] = {
+            'duration' => example.execution_result.run_time,
+            'group'    => example.example_group.metadata.fetch(:full_description),
+            'status'   => status
+          }
         end
       end
 

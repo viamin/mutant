@@ -27,7 +27,8 @@ RSpec.describe Mutant::Result::Env::IO do
       pathname:       Pathname,
       results_dir:    results_dir,
       reporter:       instance_double(Mutant::Reporter),
-      since_revision: since_revision
+      since_revision: since_revision,
+      test_outcome_analysis?: false
     )
   end
 

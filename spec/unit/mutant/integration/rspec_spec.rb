@@ -166,6 +166,7 @@ RSpec.describe Mutant::Integration::Rspec do
         expect(result).to eql(
           Mutant::Result::Test.new(
             output:  'the-test-output',
+            outcomes: [],
             passed:  false,
             runtime: 0.0,
             tests:   tests
@@ -189,6 +190,7 @@ RSpec.describe Mutant::Integration::Rspec do
         expect(result).to eql(
           Mutant::Result::Test.new(
             output:  'the-test-output',
+            outcomes: [],
             passed:  true,
             runtime: 0.0,
             tests:   tests
@@ -217,6 +219,35 @@ RSpec.describe Mutant::Integration::Rspec do
         expect(result.tests).to be(tests)
       end
     end
+  end
+end
+
+RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
+  let(:example_group) { double('example group', metadata: { full_description: 'shared group' }) }
+  let(:execution_result) { double('execution result', run_time: 0.25) }
+  let(:example) { double('example', example_group: example_group, execution_result: execution_result) }
+  let(:test) { Mutant::Test.new(id: 'rspec:stable', expression: parse_expression('*')) }
+
+  it 'records completed examples and represents missing observations as unknown work' do
+    formatter = described_class.new
+    formatter.example_failed(double('notification', example: example))
+
+    expect(formatter.outcomes({ example => test })).to eql(
+      [{ 'duration' => 0.25, 'group' => 'shared group', 'status' => 'failed', 'test_id' => 'rspec:stable' }]
+    )
+
+    expect(formatter.outcomes({ double('unrun example') => test })).to eql(
+      [{ 'status' => 'not_run_due_to_early_termination', 'test_id' => 'rspec:stable' }]
+    )
+  end
+
+  it 'marks observations omitted after a deadline as timeout' do
+    formatter = described_class.new
+    formatter.timeout!
+
+    expect(formatter.outcomes({ example => test })).to eql(
+      [{ 'status' => 'timeout', 'test_id' => 'rspec:stable' }]
+    )
   end
 end
 
@@ -288,6 +319,11 @@ RSpec.describe Mutant::Integration::RspecSupport::CoverMatcher do
 end
 
 RSpec.describe Mutant::Integration::RspecSupport::Examples do
+  def test_id(location, description)
+    digest = Digest::SHA256.hexdigest([location, description].join("\0"))
+    "rspec:#{digest}:#{location}/#{description}"
+  end
+
   subject(:examples) do
     described_class.build(
       expression_parser: Mutant::Config::DEFAULT.expression_parser,
@@ -442,23 +478,23 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
       expect(examples.all_tests).to eql(
         [
           Mutant::Test.new(
-            id:         "rspec:0:#{source_path}:3/example-a-full-description",
+            id:         test_id("#{source_path}:3", 'example-a-full-description'),
             expression: parse_expression('*')
           ),
           Mutant::Test.new(
-            id:         "rspec:1:#{source_path}:6/ignored by cover matcher",
+            id:         test_id("#{source_path}:6", 'ignored by cover matcher'),
             expression: parse_expression('Example::CoveredByString')
           ),
           Mutant::Test.new(
-            id:         "rspec:2:#{source_path}:10/ignored by string annotation",
+            id:         test_id("#{source_path}:10", 'ignored by string annotation'),
             expression: parse_expression('Example::ExplicitString')
           ),
           Mutant::Test.new(
-            id:         "rspec:3:#{source_path}:14/ignored by cover matcher",
+            id:         test_id("#{source_path}:14", 'ignored by cover matcher'),
             expression: parse_expression('Example::CoveredByConstant')
           ),
           Mutant::Test.new(
-            id:         "rspec:4:#{source_path}:15/Example::ExplicitConstant",
+            id:         test_id("#{source_path}:15", 'Example::ExplicitConstant'),
             expression: parse_expression('Example::ExplicitConstant')
           )
         ]
@@ -509,7 +545,7 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
       expect(examples.send(:parse_test, example, 3)).to eql(
         Mutant::Test.new(
           expression: parse_expression('Example'),
-          id:         'rspec:3:spec/example_spec.rb:12/Example description'
+          id:         test_id('spec/example_spec.rb:12', 'Example description')
         )
       )
     end
