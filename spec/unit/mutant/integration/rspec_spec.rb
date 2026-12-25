@@ -17,7 +17,7 @@ RSpec.describe Mutant::Integration::Rspec do
     [
       Mutant::Test.new(
         id:         'rspec:0:spec/example.rb:1/spec',
-        expression: parse_expression('*')
+        expressions: [parse_expression('*')]
       )
     ]
   end
@@ -235,7 +235,7 @@ RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
     double('execution result', exception: RSpec::Expectations::ExpectationNotMetError.new, run_time: 0.25)
   end
   let(:example) { double('example', example_group: example_group, execution_result: execution_result) }
-  let(:test) { Mutant::Test.new(id: 'rspec:stable', expression: parse_expression('*')) }
+  let(:test) { Mutant::Test.new(id: 'rspec:stable', expressions: [parse_expression('*')]) }
 
   it 'records completed examples and represents missing observations as unknown work' do
     formatter = described_class.new
@@ -275,7 +275,7 @@ RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
     expect(expensive_outcome(:overlap).fetch('duration')).to be_positive
     expect(outcomes_for(:hook_failure).values.last).to eql('infrastructure_error')
     expect(outcomes_for(:timeout).values).to include('timeout')
-    expect(outcomes_for(:overlap, ['--fail-fast']).values.tally).to eql(
+    expect(outcomes_for(:overlap, ['--fail-fast', '--order', 'defined']).values.tally).to eql(
       'failed' => 1,
       'not_run_due_to_early_termination' => 4
     )
@@ -328,7 +328,7 @@ RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
   end
 
   def test_for(example)
-    Mutant::Test.new(id: example.metadata.fetch(:description), expression: parse_expression('*'))
+    Mutant::Test.new(id: example.metadata.fetch(:description), expressions: [parse_expression('*')])
   end
 
   def examples_for(group)
@@ -428,6 +428,10 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
       "    is_expected.to cover('Example::IgnoredBecauseMutantFalse')\n",
       "  end\n",
       "  it('ignored by string annotation', mutant_expression: 'Example::ExplicitString') { }\n",
+      "  it('consolidated example') do\n",
+      "    is_expected.to cover('Example::ConsolidatedFirst')\n",
+      "    is_expected.to cover('Example::ConsolidatedSecond')\n",
+      "  end\n",
       "end\n",
       "\n",
       "RSpec.describe Example::CoveredByConstant do\n",
@@ -440,11 +444,12 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
     ]
   end
 
+  let(:source_tempfile) { Tempfile.new(['mutant-rspec', '.rb']) }
+
   let(:source_path) do
-    file = Tempfile.new(['mutant-rspec', '.rb'])
-    file.write(source_lines.join)
-    file.close
-    file.path
+    source_tempfile.write(source_lines.join)
+    source_tempfile.close
+    source_tempfile.path
   end
 
   let(:example_a) do
@@ -502,8 +507,8 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
       'Example E',
       metadata: {
         absolute_file_path: source_path,
-        line_number:        14,
-        location:           "#{source_path}:14",
+        line_number:        18,
+        location:           "#{source_path}:18",
         full_description:   'ignored by cover matcher',
         described_class:    Example::CoveredByConstant
       }
@@ -515,20 +520,35 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
       'Example F',
       metadata: {
         absolute_file_path: source_path,
-        line_number:        15,
-        location:           "#{source_path}:15",
+        line_number:        19,
+        location:           "#{source_path}:19",
         full_description:   'Example::ExplicitConstant',
         mutant_expression:  Example::ExplicitConstant
       }
     )
   end
 
-  let(:root_group) do
+  let(:example_g) do
     double(
-      'root example group',
-      examples:    [example_a, example_b, example_c, example_d],
-      descendants: [nested_group]
+      'Example G',
+      metadata: {
+        absolute_file_path: source_path,
+        line_number:        11,
+        location:           "#{source_path}:11",
+        full_description:   'consolidated example'
+      }
     )
+  end
+
+  let(:root_group) do
+    group = double(
+      'root example group',
+      examples: [example_a, example_b, example_c, example_d, example_g]
+    )
+
+    allow(group).to receive(:descendants).and_return([group, nested_group])
+
+    group
   end
 
   let(:nested_group) do
@@ -536,7 +556,17 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
   end
 
   let(:filtered_examples) do
-    { double('Key') => [example_a, example_b, example_c, example_d, example_e, example_f] }
+    {
+      double('Key') => [
+        example_a,
+        example_b,
+        example_c,
+        example_d,
+        example_g,
+        example_e,
+        example_f
+      ]
+    }
   end
 
   let(:world) do
@@ -564,26 +594,37 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
         [
           Mutant::Test.new(
             id:         test_id("#{source_path}:3", 'example-a-full-description'),
-            expression: parse_expression('*')
+            expressions: [parse_expression('*')]
           ),
           Mutant::Test.new(
             id:         test_id("#{source_path}:6", 'ignored by cover matcher'),
-            expression: parse_expression('Example::CoveredByString')
+            expressions: [parse_expression('Example::CoveredByString')]
           ),
           Mutant::Test.new(
             id:         test_id("#{source_path}:10", 'ignored by string annotation'),
-            expression: parse_expression('Example::ExplicitString')
+            expressions: [parse_expression('Example::ExplicitString')]
           ),
           Mutant::Test.new(
-            id:         test_id("#{source_path}:14", 'ignored by cover matcher'),
-            expression: parse_expression('Example::CoveredByConstant')
+            id:         test_id("#{source_path}:11", 'consolidated example'),
+            expressions: [
+              parse_expression('Example::ConsolidatedFirst'),
+              parse_expression('Example::ConsolidatedSecond')
+            ]
           ),
           Mutant::Test.new(
-            id:         test_id("#{source_path}:15", 'Example::ExplicitConstant'),
-            expression: parse_expression('Example::ExplicitConstant')
+            id:         test_id("#{source_path}:18", 'ignored by cover matcher'),
+            expressions: [parse_expression('Example::CoveredByConstant')]
+          ),
+          Mutant::Test.new(
+            id:         test_id("#{source_path}:19", 'Example::ExplicitConstant'),
+            expressions: [parse_expression('Example::ExplicitConstant')]
           )
         ]
       )
+    end
+
+    it 'declares one test per physical example' do
+      expect(examples.all_tests.map(&:identification).uniq.length).to eql(examples.all_tests.length)
     end
   end
 
@@ -607,7 +648,7 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
     tests = examples.all_tests
     examples.filter([examples.fetch(tests.fetch(1))])
 
-    expect(tests.length).to eql(5)
+    expect(tests.length).to eql(6)
     expect(filtered_examples.values.flatten).to eql([example_b])
   end
 
@@ -627,9 +668,9 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
         }
       )
 
-      expect(examples.send(:parse_test, example, 3)).to eql(
+      expect(examples.send(:parse_test, example)).to eql(
         Mutant::Test.new(
-          expression: parse_expression('Example'),
+          expressions: [parse_expression('Example')],
           id:         test_id('spec/example_spec.rb:12', 'Example description')
         )
       )
@@ -644,7 +685,7 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
         }
       )
 
-      expect(examples.send(:parse_test, example, 3)).to be_instance_of(Mutant::Test)
+      expect(examples.send(:parse_test, example)).to be_instance_of(Mutant::Test)
     end
   end
 end
@@ -848,16 +889,53 @@ RSpec.describe Mutant::Integration::RspecSupport::AnnotationParser do
 
   it 'parses string annotations' do
     expect(annotation_parser.call('Example::AnnotationTarget')).to eql(
-      parse_expression('Example::AnnotationTarget')
+      [parse_expression('Example::AnnotationTarget')]
     )
     expect(expression_parser).to have_received(:call).with('Example::AnnotationTarget').once
   end
 
   it 'parses constant annotations' do
     expect(annotation_parser.call(Example::AnnotationTarget)).to eql(
-      parse_expression('Example::AnnotationTarget')
+      [parse_expression('Example::AnnotationTarget')]
     )
     expect(expression_parser).to have_received(:call).with('Example::AnnotationTarget').once
+  end
+
+  it 'parses multiple annotations' do
+    expect(
+      annotation_parser.call(['Example::AnnotationTarget', 'Example::AnnotationTarget'])
+    ).to eql(
+      [
+        parse_expression('Example::AnnotationTarget'),
+        parse_expression('Example::AnnotationTarget')
+      ]
+    )
+    expect(expression_parser).to have_received(:call).with('Example::AnnotationTarget').twice
+  end
+
+  it 'parses multiple annotations of mixed types' do
+    expect(
+      annotation_parser.call(['Example::AnnotationTarget', Example::AnnotationTarget])
+    ).to eql(
+      [
+        parse_expression('Example::AnnotationTarget'),
+        parse_expression('Example::AnnotationTarget')
+      ]
+    )
+  end
+
+  it 'rejects empty annotation lists' do
+    expect { annotation_parser.call([]) }.to raise_error(
+      ArgumentError,
+      'Empty RSpec mutant annotation'
+    )
+  end
+
+  it 'rejects unsupported annotations within annotation lists' do
+    expect { annotation_parser.call(['Example::AnnotationTarget', :symbol]) }.to raise_error(
+      ArgumentError,
+      'Unsupported RSpec mutant annotation: :symbol'
+    )
   end
 
   describe '#target', mutant_expression: 'Mutant::Integration::RspecSupport::AnnotationParser#target' do
@@ -1053,9 +1131,10 @@ RSpec.describe Mutant::Integration::RspecSupport::ExpressionResolver do
     }
   end
 
+  let(:source_tempfile) { Tempfile.new(['mutant-rspec-multi-cover', '.rb']) }
+
   let(:source_file) do
-    file = Tempfile.new(['mutant-rspec-multi-cover', '.rb'])
-    file.write(
+    source_tempfile.write(
       <<~RUBY
         RSpec.describe Example::Root do
           it do
@@ -1065,8 +1144,8 @@ RSpec.describe Mutant::Integration::RspecSupport::ExpressionResolver do
         end
       RUBY
     )
-    file.close
-    file.path
+    source_tempfile.close
+    source_tempfile.path
   end
 
   after do
@@ -1110,77 +1189,68 @@ RSpec.describe Mutant::Integration::RspecSupport::ExpressionResolver do
     end
   end
 
-  describe '#source_expression',
-           mutant_expression: 'Mutant::Integration::RspecSupport::ExpressionResolver#source_expression' do
+  describe '#source_expressions',
+           mutant_expression: 'Mutant::Integration::RspecSupport::ExpressionResolver#source_expressions' do
     let(:single_expression) { parse_expression('Example::One') }
 
     it 'returns nil when no cover annotations are indexed for the example' do
       allow(source_index).to receive(:expressions).with(metadata).and_return([])
 
-      expect(expression_resolver.send(:source_expression, metadata)).to be(nil)
+      expect(expression_resolver.send(:source_expressions, metadata)).to be(nil)
     end
 
     it 'returns the indexed expression when exactly one exists' do
       allow(source_index).to receive(:expressions).with(metadata).and_return([single_expression])
 
-      expect(expression_resolver.send(:source_expression, metadata)).to be(single_expression)
+      expect(expression_resolver.send(:source_expressions, metadata)).to eql([single_expression])
     end
 
-    it 'returns the collection first value when exactly one expression is reported' do
-      expressions = double(
-        'SingleExpressionCollection',
-        empty?: false,
-        one?:   true,
-        first:  :first_expression,
-        last:   :last_expression
-      )
+    it 'returns all indexed expressions when multiple exist' do
+      expressions = %i[first second]
+
       allow(source_index).to receive(:expressions).with(metadata).and_return(expressions)
 
-      expect(expression_resolver.send(:source_expression, metadata)).to eql(:first_expression)
-    end
-
-    it 'includes the example location in the multiple-annotation error' do
-      allow(source_index).to receive(:expressions).with(metadata).and_return(%i[first second])
-
-      expect { expression_resolver.send(:source_expression, metadata) }.to raise_error(
-        ArgumentError,
-        "Multiple cover annotations found for RSpec example at #{source_file}:2"
-      )
+      expect(expression_resolver.send(:source_expressions, metadata)).to eql(expressions)
     end
   end
 
   it 'prefers explicit mutant_expression annotations' do
-    expect(annotation_parser).to receive(:call).with('Example::Annotated').and_return(:annotation_expression)
+    expect(annotation_parser).to receive(:call)
+      .with('Example::Annotated')
+      .and_return([:annotation_expression])
     expect(source_index).not_to receive(:expressions)
     expect(expression_parser).not_to receive(:try_parse)
 
     expect(
       expression_resolver.call(metadata.merge(mutant_expression: 'Example::Annotated'))
-    ).to be(:annotation_expression)
+    ).to eql([:annotation_expression])
   end
 
-  it 'uses a single source-derived expression before falling back to the description' do
+  it 'uses source-derived expressions before falling back to the description' do
     allow(source_index).to receive(:expressions).with(metadata).and_return([:source_expression])
     expect(expression_parser).not_to receive(:try_parse)
 
-    expect(expression_resolver.call(metadata)).to be(:source_expression)
+    expect(expression_resolver.call(metadata)).to eql([:source_expression])
   end
 
-  it 'rejects multiple cover annotations on one example' do
+  it 'declares multiple cover annotations on one example' do
     allow(source_index).to receive(:expressions).with(metadata).and_return(%i[first second])
     expect(expression_parser).not_to receive(:try_parse)
 
-    expect { expression_resolver.call(metadata) }.to raise_error(
-      ArgumentError,
-      "Multiple cover annotations found for RSpec example at #{source_file}:2"
-    )
+    expect(expression_resolver.call(metadata)).to eql(%i[first second])
+  end
+
+  it 'declares each distinct cover annotation only once' do
+    allow(source_index).to receive(:expressions).with(metadata).and_return(%i[first first second])
+
+    expect(expression_resolver.call(metadata)).to eql(%i[first second])
   end
 
   it 'falls back to the description-derived expression when no source annotation exists' do
     allow(source_index).to receive(:expressions).with(metadata).and_return([])
     expect(expression_parser).to receive(:try_parse).with('Example::Description').and_return(:description_expression)
 
-    expect(expression_resolver.call(metadata)).to be(:description_expression)
+    expect(expression_resolver.call(metadata)).to eql([:description_expression])
   end
 
   it 'extracts only the first token from the description' do
@@ -1206,20 +1276,20 @@ RSpec.describe Mutant::Integration::RspecSupport::ExpressionResolver do
     expect(expression_parser).to receive(:try_parse).with('not-an-expression').and_return(nil)
 
     expect(expression_resolver.call(metadata.merge(full_description: 'not-an-expression'))).to eql(
-      Mutant::Integration::RspecSupport::DEFAULT_EXPRESSION
+      [Mutant::Integration::RspecSupport::DEFAULT_EXPRESSION]
     )
   end
 
-  it 'returns nil from source_expression when there are no source expressions' do
+  it 'returns nil from source_expressions when there are no source expressions' do
     allow(source_index).to receive(:expressions).with(metadata).and_return([])
 
-    expect(expression_resolver.send(:source_expression, metadata)).to be(nil)
+    expect(expression_resolver.send(:source_expressions, metadata)).to be(nil)
   end
 
-  it 'returns the single source expression from source_expression' do
+  it 'returns the source expressions from source_expressions' do
     allow(source_index).to receive(:expressions).with(metadata).and_return([:source_expression])
 
-    expect(expression_resolver.send(:source_expression, metadata)).to be(:source_expression)
+    expect(expression_resolver.send(:source_expressions, metadata)).to eql([:source_expression])
   end
 end
 
@@ -1230,11 +1300,12 @@ RSpec.describe Mutant::Integration::RspecSupport::SourceIndex do
     )
   end
 
+  let(:source_tempfile) { Tempfile.new(['mutant-rspec-invalid', '.rb']) }
+
   let(:source_file) do
-    file = Tempfile.new(['mutant-rspec-invalid', '.rb'])
-    file.write("it { is_expected.to cover('unterminated)\n")
-    file.close
-    file.path
+    source_tempfile.write("it { is_expected.to cover('unterminated)\n")
+    source_tempfile.close
+    source_tempfile.path
   end
 
   after do

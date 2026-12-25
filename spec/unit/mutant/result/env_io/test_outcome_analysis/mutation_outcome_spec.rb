@@ -19,8 +19,8 @@ RSpec.describe Mutant::Result::Env::IO::TestOutcomeAnalysis::MutationOutcome do
       value.subject        = subject_model
     end
   end
-  let(:test_a) { Mutant::Test.new(expression: parse_expression('*'), id: 'rspec:a') }
-  let(:test_b) { Mutant::Test.new(expression: parse_expression('*'), id: 'rspec:b') }
+  let(:test_a) { Mutant::Test.new(expressions: [parse_expression('*')], id: 'rspec:a') }
+  let(:test_b) { Mutant::Test.new(expressions: [parse_expression('*')], id: 'rspec:b') }
   let(:subject_tests) { [test_a, test_b] }
   let(:outcomes) { [{ 'status' => 'failed', 'test_id' => test_a.id }] }
   let(:test_result) do
@@ -84,7 +84,7 @@ RSpec.describe Mutant::Result::Env::IO::TestOutcomeAnalysis do
       value.subject        = subject_model
     end
   end
-  let(:test) { Mutant::Test.new(expression: parse_expression('*'), id: 'rspec:a') }
+  let(:test) { Mutant::Test.new(expressions: [parse_expression('*')], id: 'rspec:a') }
   let(:test_result) do
     Mutant::Result::Test.new(
       output:   '',

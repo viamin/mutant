@@ -10,7 +10,7 @@ RSpec.describe Mutant::Reporter::CLI::Printer::EnvResult do
   describe '.call' do
     it_reports <<~'STR'
       subject-a
-      - test-a
+      - test-a [TestApp::Literal#string, TestApp::Literal#uncovered_string]
       evil:subject-a:d27d2
       @@ -1 +1 @@
       -true

@@ -35,7 +35,16 @@ module SharedContext
     let(:mutations)       { [mutation_a, mutation_b]                                 }
     let(:output)          { StringIO.new                                             }
     let(:subject_a_node)  { s(:true)                                                 }
-    let(:test_a)          { instance_double(Mutant::Test, identification: 'test-a')  }
+    let(:test_a) do
+      instance_double(
+        Mutant::Test,
+        identification: 'test-a',
+        expressions:    [
+          parse_expression('TestApp::Literal#string'),
+          parse_expression('TestApp::Literal#uncovered_string')
+        ]
+      )
+    end
 
     let(:job_a) do
       Mutant::Parallel::Source::Job.new(
