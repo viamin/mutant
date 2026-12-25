@@ -33,6 +33,7 @@ namespace :metrics do
     Mutant::Env#with_environment_variables
     Mutant::Config::Loader#document_root
     Mutant::CLIArgumentSanitizer#initialize
+    Mutant::Test#initialize
     Mutant::Integration::RspecSupport::SourceIndex#parse
     Mutant::CLI#config
     Mutant::CLI#dispatch

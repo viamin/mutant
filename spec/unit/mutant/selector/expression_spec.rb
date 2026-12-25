@@ -22,9 +22,21 @@ RSpec.describe Mutant::Selector::Expression do
     let(:context)          { instance_double(Mutant::Context)                                        }
     let(:node)             { instance_double(Parser::AST::Node)                                      }
     let(:integration)      { instance_double(Mutant::Integration, all_tests: all_tests)              }
-    let(:test_a)           { instance_double(Mutant::Test, expression: parse_expression('SubjectA')) }
-    let(:test_b)           { instance_double(Mutant::Test, expression: parse_expression('SubjectB')) }
-    let(:test_c)           { instance_double(Mutant::Test, expression: parse_expression('SubjectC')) }
+    let(:test_a)           { instance_double(Mutant::Test, expressions: [parse_expression('SubjectA')]) }
+    let(:test_b)           { instance_double(Mutant::Test, expressions: [parse_expression('SubjectB')]) }
+    let(:test_c)           { instance_double(Mutant::Test, expressions: [parse_expression('SubjectC')]) }
+    let(:test_multi) do
+      instance_double(
+        Mutant::Test,
+        expressions: [parse_expression('SubjectA'), parse_expression('SubjectB')]
+      )
+    end
+    let(:test_alias) do
+      instance_double(
+        Mutant::Test,
+        expressions: [parse_expression('SubjectA'), parse_expression('SubjectA')]
+      )
+    end
 
     subject { object.call(mutation_subject) }
 
@@ -56,6 +68,30 @@ RSpec.describe Mutant::Selector::Expression do
       let(:all_tests) { [test_a, test_b] }
 
       it { should eql([test_a]) }
+    end
+
+    context 'with a test covering multiple expressions' do
+      let(:all_tests) { [test_multi] }
+
+      it 'selects the test for the matching declared expression' do
+        should eql([test_multi])
+      end
+    end
+
+    context 'with a test covering multiple expressions and unrelated tests' do
+      let(:all_tests) { [test_c, test_multi] }
+
+      it 'selects only the test with a matching declared expression' do
+        should eql([test_multi])
+      end
+    end
+
+    context 'with a test declaring the same expression multiple times' do
+      let(:all_tests) { [test_alias] }
+
+      it 'selects the test exactly once' do
+        should eql([test_alias])
+      end
     end
   end
 end

@@ -8,7 +8,7 @@ RSpec.describe Mutant::Reporter::CLI::Printer::TestResult do
   describe '.call' do
     it_reports <<~'STR'
       - 1 @ runtime: 1.0
-        - test-a
+        - test-a [TestApp::Literal#string, TestApp::Literal#uncovered_string]
       Test Output:
       mutation a test result output
     STR

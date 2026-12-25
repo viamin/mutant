@@ -48,6 +48,9 @@ jobs:
             suite: rspec
             command: bundle exec rspec spec/integration/mutant/rspec_spec.rb
           - ruby-version: '3.4'
+            suite: rspec-multi-subject
+            command: bundle exec rspec spec/integration/mutant/rspec_multi_subject_spec.rb
+          - ruby-version: '3.4'
             suite: minitest
             command: bundle exec rspec spec/integration/mutant/minitest_spec.rb
           - ruby-version: '3.4'

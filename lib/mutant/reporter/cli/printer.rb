@@ -12,6 +12,15 @@ module Mutant
 
         private_class_method :new
 
+        # Description of a test and the expressions it covers
+        #
+        # @param [Test] test
+        #
+        # @return [String]
+        def self.test_description(test)
+          "#{test.identification} [#{test.expressions.map(&:syntax).join(', ')}]"
+        end
+
         # Create delegators to object
         #
         # @return [undefined]

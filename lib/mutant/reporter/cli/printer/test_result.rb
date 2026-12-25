@@ -19,7 +19,7 @@ module Mutant
           def run
             info(STATUS_FORMAT, tests.length, runtime)
             tests.each do |test|
-              info(TEST_FORMAT, test.identification)
+              info(TEST_FORMAT, self.class.test_description(test))
             end
             puts(OUTPUT_HEADER)
             puts(object.output)
