@@ -37,6 +37,10 @@ detectors:
   IrresponsibleModule:
     enabled: false
     exclude: []
+  MissingSafeMethod:
+    enabled: true
+    exclude:
+    - Mutant::Integration::RspecSupport::OutcomeFormatter # formatter command invoked by the integration on deadline
   LongParameterList:
     enabled: true
     exclude:
@@ -77,6 +81,9 @@ detectors:
     - Mutant::Config::Loader::NodeReader
     - Mutant::Repository::Diff
     - Mutant::SinceRevisionResolver
+    - Mutant::Integration::Rspec
+    - Mutant::Result::Env::IO::TestOutcomeAnalysis::MutationOutcome
+    - Mutant::Runner
     max_ifs: 1
   TooManyInstanceVariables:
     enabled: true
@@ -85,6 +92,7 @@ detectors:
     - Mutant::Parallel::Master # 4 vars
     - Mutant::Meta::Example::DSL # 4 vars
     - Mutant::Result::Mutation # 4 vars
+    - Mutant::Integration::Rspec::State # execution dependencies
     max_instance_variables: 3
   TooManyMethods:
     enabled: true
@@ -94,6 +102,10 @@ detectors:
     - Mutant::Parallel::Master
     - Mutant::Config::Loader
     - Mutant::Config::Loader::NodeReader
+    - Mutant::Integration::Rspec # integration lifecycle
+    - Mutant::Result::Env::IO # result format versions
+    - Mutant::Result::Env::IO::TestOutcomeAnalysis::MutationOutcome # outcome serialization
+    - Mutant::Runner # mutation execution lifecycle
     max_methods: 10
   TooManyStatements:
     enabled: true
@@ -178,3 +190,6 @@ detectors:
     - Mutant::Result::Mutation#coverage_criteria # intentional, private helper for thread-local config
     - Mutant::Result::Env::IO#format_error # intentional, private helper
     - Mutant::Result::Env::IO#serialize_alive # intentional, private helper
+    - Mutant::Integration::RspecSupport::OutcomeFormatter#failure_status # intentional, private helper
+    - Mutant::Result::Env::IO::TestOutcomeAnalysis::MutationOutcome#outcome_status # intentional, private helper
+    - Mutant::Result::Env::IO::TestOutcomeAnalysis::MutationOutcome#stable_mutation_id # intentional, private helper
