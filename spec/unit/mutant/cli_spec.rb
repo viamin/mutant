@@ -338,6 +338,53 @@ RSpec.describe Mutant::CLI do
       end
     end
 
+    context 'with test-outcomes flag' do
+      let(:expected_test_outcome_analysis_error) do
+        '--test-outcomes requires --use rspec, the configured integration does not support it'
+      end
+
+      context 'when the rspec integration is selected before the flag' do
+        let(:flags) { %w[--use rspec --test-outcomes] }
+
+        before do
+          expect(Kernel).to receive(:require).with('mutant/integration/rspec').and_call_original
+        end
+
+        it_should_behave_like 'a cli parser'
+
+        let(:expected_integration) { Mutant::Integration::Rspec }
+
+        it 'configures test outcome analysis' do
+          expect(subject.config.test_outcome_analysis).to eql(Mutant::TestOutcomeAnalysis::DEFAULT)
+        end
+      end
+
+      context 'when the rspec integration is selected after the flag' do
+        let(:flags) { %w[--test-outcomes --use rspec] }
+
+        before do
+          expect(Kernel).to receive(:require).with('mutant/integration/rspec').and_call_original
+        end
+
+        it_should_behave_like 'a cli parser'
+
+        let(:expected_integration) { Mutant::Integration::Rspec }
+
+        it 'configures test outcome analysis' do
+          expect(subject.config.test_outcome_analysis).to eql(Mutant::TestOutcomeAnalysis::DEFAULT)
+        end
+      end
+
+      context 'when no integration is selected' do
+        let(:flags) { %w[--test-outcomes] }
+
+        it 'raises error' do
+          expect { subject }.to raise_error(Mutant::CLI::Error, expected_test_outcome_analysis_error)
+        end
+      end
+
+    end
+
     context 'with usage flag' do
       before do
         expect($stderr).to receive(:puts).with(Mutant::CLIArgumentSanitizer::WARNING)
@@ -1754,6 +1801,51 @@ RSpec.describe Mutant::CLI do
         cli.send(:setup_integration, 'rspec')
 
         expect(cli.config.integration).to eql(resolved_integration)
+      end
+    end
+
+    describe '#validate_test_outcome_analysis' do
+      let(:unsupported_integration) do
+        Class.new(Mutant::Integration) do
+          def self.supports_test_outcome_analysis? = false
+        end
+      end
+
+      context 'when test outcome analysis is not configured' do
+        it 'does not raise' do
+          expect { cli.send(:validate_test_outcome_analysis) }.not_to raise_error
+        end
+      end
+
+      context 'when test outcome analysis is configured on a supporting integration' do
+        before do
+          cli.send(
+            :with,
+            integration:           Mutant::Integration::Rspec,
+            test_outcome_analysis: Mutant::TestOutcomeAnalysis::DEFAULT
+          )
+        end
+
+        it 'does not raise' do
+          expect { cli.send(:validate_test_outcome_analysis) }.not_to raise_error
+        end
+      end
+
+      context 'when test outcome analysis is configured on a non-supporting integration' do
+        before do
+          cli.send(
+            :with,
+            integration:           unsupported_integration,
+            test_outcome_analysis: Mutant::TestOutcomeAnalysis::DEFAULT
+          )
+        end
+
+        it 'raises error' do
+          expect { cli.send(:validate_test_outcome_analysis) }.to raise_error(
+            Mutant::CLI::Error,
+            '--test-outcomes requires --use rspec, the configured integration does not support it'
+          )
+        end
       end
     end
   end

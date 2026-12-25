@@ -44,6 +44,12 @@ RSpec.describe Mutant::Integration::Rspec do
     allow(Mutant::Timer).to receive_messages(now: Mutant::Timer.now)
   end
 
+  describe '.supports_test_outcome_analysis?' do
+    subject { described_class.supports_test_outcome_analysis? }
+
+    it { should be(true) }
+  end
+
   describe '.new', mutant_expression: 'Mutant::Integration::Rspec#initialize' do
     subject(:instance) { object }
 

@@ -43,6 +43,12 @@ module Mutant
         end
       end
 
+      def validate_test_outcome_analysis
+        return unless config.test_outcome_analysis? && !config.integration.supports_test_outcome_analysis?
+
+        raise Error, '--test-outcomes requires --use rspec, the configured integration does not support it'
+      end
+
       def add_filter_options(opts)
         opts.on('--include-subject EXPRESSION', 'Add EXPRESSION to the configured subject matcher list') do |pattern|
           add_matcher(:match_expressions, config.expression_parser.(pattern))

@@ -14,6 +14,13 @@ module Mutant
 
       private_constant(*constants(false))
 
+      # Test if integration supports bounded per-example test outcome analysis
+      #
+      # @return [Boolean]
+      def self.supports_test_outcome_analysis?
+        true
+      end
+
       class State
         define_method(:initialize) do |examples:, formatter:, output:, runner:|
           @examples = examples
