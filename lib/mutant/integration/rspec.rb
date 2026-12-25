@@ -167,7 +167,7 @@ module Mutant
         def available_examples
           world
             .example_groups
-            .flat_map { |example_group| [example_group, *example_group.descendants] }
+            .flat_map(&:descendants)
             .flat_map(&:examples)
             .select { |example| example.metadata.fetch(:mutant, true) }
         end
@@ -182,8 +182,8 @@ module Mutant
           metadata = example.metadata
 
           test_attributes = {
-            expression: resolver.(metadata),
-            id:         TEST_ID_FORMAT % {
+            expressions: resolver.(metadata),
+            id:          TEST_ID_FORMAT % {
               index:       example_index,
               location:    metadata.fetch(:location),
               description: metadata.fetch(:full_description)
@@ -205,13 +205,28 @@ module Mutant
           )
         end
 
+        # Expressions declared by an example
+        #
+        # @param [Hash] metadata
+        #
+        # @return [Array<Expression>]
         def call(metadata)
-          return annotation_parser.call(metadata.fetch(:mutant_expression)) if metadata.key?(:mutant_expression)
-
-          source_expression(metadata) || description_expression(metadata) || DEFAULT_EXPRESSION
+          resolve(metadata).uniq
         end
 
       private
+
+        def resolve(metadata)
+          return annotation_parser.call(metadata.fetch(:mutant_expression)) if metadata.key?(:mutant_expression)
+
+          source_expressions(metadata) || description_expressions(metadata) || [DEFAULT_EXPRESSION]
+        end
+
+        def description_expressions(metadata)
+          expression = description_expression(metadata)
+
+          expression && [expression]
+        end
 
         def description_expression(metadata)
           match = DESCRIPTION_CANDIDATE.match(metadata.fetch(:full_description))
@@ -220,34 +235,53 @@ module Mutant
           expression_parser.try_parse(match[:expression])
         end
 
-        def source_expression(metadata)
+        def source_expressions(metadata)
           expressions = source_index.expressions(metadata)
           return if expressions.empty?
-          return expressions.first if expressions.one?
 
-          fail ArgumentError, "Multiple cover annotations found for RSpec example at #{metadata.fetch(:location)}"
+          expressions
         end
       end
 
       class AnnotationParser
         include Concord.new(:expression_parser)
 
+        # Expressions for annotation
+        #
+        # @param [String, Module, Array<String, Module>] annotation
+        #
+        # @return [Array<Expression>]
         def call(annotation)
-          expression_parser.(target(annotation))
+          case annotation
+          when Array
+            parse_all(annotation)
+          else
+            [parse(annotation)]
+          end
         end
 
       private
 
-        def target(annotation)
-          case annotation
+        def parse_all(annotations)
+          fail ArgumentError, 'Empty RSpec mutant annotation' if annotations.empty?
+
+          annotations.map(&method(:parse))
+        end
+
+        def parse(annotation)
+          expression_parser.(target(annotation))
+        end
+
+        def target(element)
+          case element
           when Module
-            return annotation.name if annotation.name
+            return element.name if element.name
 
             fail ArgumentError, 'Unsupported anonymous module/class mutant annotation'
           when String
-            annotation
+            element
           else
-            fail ArgumentError, "Unsupported RSpec mutant annotation: #{annotation.inspect}"
+            fail ArgumentError, "Unsupported RSpec mutant annotation: #{element.inspect}"
           end
         end
       end

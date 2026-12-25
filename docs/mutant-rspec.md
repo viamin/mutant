@@ -114,6 +114,85 @@ This shows mutant detected the alive mutation. Which shows the conditional we de
 
 Feel free to also remove some tests. Or do other modifications to either test or code.
 
+Covered Subjects
+----------------
+
+By default mutant selects the tests for a subject by the description of their
+example group. That is coarse: all examples of a namespace are used to verify
+all mutations of that namespace.
+
+An example can declare the subjects it covers. The `cover` matcher does that:
+
+```ruby
+RSpec.describe MyApp::Calculator do
+  it 'verifies the combined operation' do
+    is_expected.to cover('MyApp::Calculator#add')
+    is_expected.to cover('MyApp::Calculator#subtract')
+
+    expect(subject.add(1, 2)).to eql(3)
+    expect(subject.subtract(3, 1)).to eql(2)
+  end
+end
+```
+
+The example above covers two subjects. This is useful when one expensive
+operation is verified by several distinct assertions. Without the multi subject
+annotation such an example would either have to be split into two examples
+again, or declare the whole `MyApp::Calculator` namespace and thereby select
+the example for every mutation of that namespace.
+
+The same can be expressed with metadata:
+
+```ruby
+RSpec.describe MyApp::Calculator do
+  it 'verifies the combined operation',
+     mutant_expression: ['MyApp::Calculator#add', 'MyApp::Calculator#subtract'] do
+    expect(subject.add(1, 2)).to eql(3)
+    expect(subject.subtract(3, 1)).to eql(2)
+  end
+end
+```
+
+The `mutant_expression` metadata also accepts a single expression and a
+constant:
+
+```ruby
+it 'verifies the addition', mutant_expression: 'MyApp::Calculator#add' do
+  # ...
+end
+
+it 'verifies the addition', mutant_expression: MyApp::Calculator do
+  # ...
+end
+```
+
+Selection semantics:
+
+* An example is selected for a subject when any of its declared subjects
+  matches the subject.
+* A declared subject is never broadened. `MyApp::Calculator#add` stays a
+  method expression, it is not turned into the `MyApp::Calculator` namespace.
+* Namespace and wildcard expressions keep their meaning. An example that
+  declares `MyApp::Calculator` or `MyApp::Calculator*` is selected for every
+  mutation of that namespace.
+* Subjects without a precisely declared example fall back to the namespace
+  wide examples, exactly as before. Such a fallback does not cover the
+  subject, a mutation of it stays alive unless an example asserts on it.
+* The example is executed once per mutation, even when several of its declared
+  subjects match.
+
+Reports list the declared subjects next to the stable identity of the
+physical example:
+
+```sh
+subject-a
+- rspec:0:./spec/unit/spec_helper.rb:12/MyApp::Calculator verifies the combined operation [MyApp::Calculator#add, MyApp::Calculator#subtract]
+```
+
+Note that covering multiple subjects does not prove that two examples are
+redundant. Consolidating examples is a human decision, mutant does not delete
+tests on its own.
+
 Test-Selection
 --------------
 

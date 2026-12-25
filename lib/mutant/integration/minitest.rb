@@ -132,7 +132,7 @@ module Mutant
       def construct_test(test_case)
         Test.new(
           id:         test_case.identification,
-          expression: config.expression_parser.call(test_case.expression_syntax)
+          expressions: [config.expression_parser.call(test_case.expression_syntax)]
         )
       end
 

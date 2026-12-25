@@ -15,7 +15,7 @@ module Mutant
           def run
             status(subject.identification)
             tests.each do |test|
-              puts("- #{test.identification}")
+              puts(format('- %s', self.class.test_description(test)))
             end
             visit_collection(MutationResult, alive_mutation_results)
           end
