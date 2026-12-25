@@ -275,6 +275,7 @@ module Mutant
         def failure_status(example)
           exception = example.execution_result.exception
 
+          return 'timeout' if exception.is_a?(Timeout::Error) || exception.is_a?(Timeout::ExitException)
           return 'failed' if exception.is_a?(RSpec::Expectations::ExpectationNotMetError)
 
           'infrastructure_error'

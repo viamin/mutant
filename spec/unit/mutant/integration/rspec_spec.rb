@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'mutant/integration/rspec'
+require 'rspec/core/sandbox'
 
 RSpec.describe Mutant::Integration::Rspec do
   let(:object) { described_class.new(Mutant::Config::DEFAULT) }
@@ -260,6 +261,55 @@ RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
     expect(formatter.outcomes({ example => test })).to include(
       hash_including('status' => 'infrastructure_error', 'test_id' => 'rspec:stable')
     )
+  end
+
+  it 'collects overlap, unique kills, hook failures, timeouts, and unexecuted examples from RSpec' do
+    expect(outcomes_for(:overlap).values).to eql(%w[failed failed passed passed passed])
+    expect(outcomes_for(:unique).values).to eql(%w[passed passed failed passed passed])
+    expect(outcomes_for(:hook_failure).values.last).to eql('infrastructure_error')
+    expect(outcomes_for(:timeout).values).to include('timeout')
+    expect(outcomes_for(:overlap, ['--fail-fast']).values).to eql(
+      ['failed', *Array.new(4, 'not_run_due_to_early_termination')]
+    )
+  end
+
+  def outcomes_for(mutation, options = [])
+    RSpec::Core::Sandbox.sandboxed do |configuration|
+      formatter = Mutant::Integration::RspecSupport::OutcomeFormatter.new
+      configuration.add_formatter(formatter)
+      state = { mutation: mutation }
+      group = RSpec.describe('outcome fixture') do
+        it('overlap one') { expect(state.fetch(:mutation)).not_to eql(:overlap) }
+        it('overlap two') { expect(state.fetch(:mutation)).not_to eql(:overlap) }
+        it('unique') { expect(state.fetch(:mutation)).not_to eql(:unique) }
+        it('expensive without observed kill') { expect(state.fetch(:mutation)).not_to eql(:never) }
+
+        context 'with a group hook' do
+          before { raise 'hook failure' if state.fetch(:mutation).eql?(:hook_failure) }
+
+          it('records the hook failure') { loop {} if state.fetch(:mutation).eql?(:timeout) }
+        end
+      end
+      runner = RSpec::Core::Runner.new(RSpec::Core::ConfigurationOptions.new(options))
+      runner.send(:configure, $stderr, StringIO.new)
+      configuration.filter_manager.inclusions.clear
+      if mutation.eql?(:timeout)
+        Timeout.timeout(0.01) { runner.run_specs([group]) }
+      else
+        runner.run_specs([group])
+      end
+
+      formatter.outcomes(examples_for(group).to_h { |example| [example, test_for(example)] })
+        .to_h { |outcome| [outcome.fetch('test_id'), outcome.fetch('status')] }
+    end
+  end
+
+  def test_for(example)
+    Mutant::Test.new(id: example.metadata.fetch(:description), expression: parse_expression('*'))
+  end
+
+  def examples_for(group)
+    group.examples + group.descendants.flat_map(&:examples)
   end
 end
 
