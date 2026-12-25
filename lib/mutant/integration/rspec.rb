@@ -44,24 +44,11 @@ module Mutant
       end
       memoize :setup
 
-      # rubocop:disable MethodLength
       def call(tests)
-        selected_tests    = test_outcome_analysis? ? tests.first(max_tests) : tests
-        selected_examples = selected_tests.map(&examples.method(:fetch))
-        examples.filter(selected_examples)
-        start = Timer.now
-        passed = run_specs.equal?(EXIT_SUCCESS)
-        output.rewind
+        selected_tests = selected_tests(tests)
+        filter(selected_tests)
 
-        result_attributes = {
-          output:  output.read,
-          outcomes: outcomes(selected_tests),
-          passed:  passed,
-          runtime: Timer.now - start,
-          tests:   test_outcome_analysis? ? selected_tests : tests
-        }
-
-        Result::Test.new(result_attributes)
+        build_result(selected_tests, tests)
       end
 
       def all_tests
@@ -70,6 +57,28 @@ module Mutant
       memoize :all_tests
 
     private
+
+      def selected_tests(tests)
+        test_outcome_analysis? ? tests.first(max_tests) : tests
+      end
+
+      def filter(tests)
+        examples.filter(tests.map(&examples.method(:fetch)))
+      end
+
+      def build_result(selected_tests, tests)
+        start = Timer.now
+        passed = run_specs.equal?(EXIT_SUCCESS)
+        output.rewind
+
+        Result::Test.new(
+          output:  output.read,
+          outcomes: outcomes(selected_tests),
+          passed:  passed,
+          runtime: Timer.now - start,
+          tests:   test_outcome_analysis? ? selected_tests : tests
+        )
+      end
 
       def output
         state.output
@@ -214,18 +223,18 @@ module Mutant
         end
 
         def parse_test(example, *)
-          metadata = example.metadata
+          metadata    = example.metadata
+          location    = metadata.fetch(:location)
+          description = metadata.fetch(:full_description)
 
-          test_attributes = {
+          Test.new(
             expression: resolver.(metadata),
             id:         TEST_ID_FORMAT % {
-              digest:      Digest::SHA256.hexdigest([metadata.fetch(:location), metadata.fetch(:full_description)].join("\0")),
-              location:    metadata.fetch(:location),
-              description: metadata.fetch(:full_description)
+              digest:      Digest::SHA256.hexdigest([location, description].join("\0")),
+              location:    location,
+              description: description
             }
-          }
-
-          Test.new(test_attributes)
+          )
         end
       end
 
@@ -238,9 +247,9 @@ module Mutant
           @incomplete_status = 'not_run_due_to_early_termination'
         end
 
-        def example_failed(notification) = record(notification.example, 'failed')
+        def example_failed(notification) = record(notification.example, failure_status(notification.example))
         def example_passed(notification) = record(notification.example, 'passed')
-        def example_pending(notification) = record(notification.example, 'infrastructure_error')
+        def example_pending(notification) = record(notification.example, 'pending')
 
         def outcomes(index)
           index.map do |example, test|
@@ -261,6 +270,14 @@ module Mutant
             'group'    => example.example_group.metadata.fetch(:full_description),
             'status'   => status
           }
+        end
+
+        def failure_status(example)
+          exception = example.execution_result.exception
+
+          return 'failed' if exception.is_a?(RSpec::Expectations::ExpectationNotMetError)
+
+          'infrastructure_error'
         end
       end
 

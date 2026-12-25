@@ -191,6 +191,10 @@ RSpec.describe Mutant::Result::Env::IO do
         expect(yaml_content['ran_at']).to be_a(Time)
       end
 
+      it 'uses export format version two' do
+        expect(yaml_content['format_version']).to eql(2)
+      end
+
       it 'ran_at is in UTC' do
         expect(yaml_content['ran_at'].utc?).to be(true)
       end

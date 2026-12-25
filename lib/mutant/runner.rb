@@ -105,17 +105,17 @@ module Mutant
       env.config
     end
 
-      def mutations
-        return env.mutations unless config.test_outcome_analysis?
+    def mutations
+      return env.mutations unless config.test_outcome_analysis?
 
-        env.mutations.first(config.test_outcome_analysis.max_mutations)
-      end
+      env.mutations.first(config.test_outcome_analysis.max_mutations)
+    end
 
-      def jobs
-        return config.jobs unless config.test_outcome_analysis?
+    def jobs
+      return config.jobs unless config.test_outcome_analysis?
 
-        [config.jobs, config.test_outcome_analysis.max_workers].min
-      end
+      [config.jobs, config.test_outcome_analysis.max_workers].min
+    end
 
   end # Runner
 end # Mutant

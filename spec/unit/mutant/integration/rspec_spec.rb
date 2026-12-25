@@ -224,7 +224,9 @@ end
 
 RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
   let(:example_group) { double('example group', metadata: { full_description: 'shared group' }) }
-  let(:execution_result) { double('execution result', run_time: 0.25) }
+  let(:execution_result) do
+    double('execution result', exception: RSpec::Expectations::ExpectationNotMetError.new, run_time: 0.25)
+  end
   let(:example) { double('example', example_group: example_group, execution_result: execution_result) }
   let(:test) { Mutant::Test.new(id: 'rspec:stable', expression: parse_expression('*')) }
 
@@ -247,6 +249,16 @@ RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
 
     expect(formatter.outcomes({ example => test })).to eql(
       [{ 'status' => 'timeout', 'test_id' => 'rspec:stable' }]
+    )
+  end
+
+  it 'keeps non-expectation failures distinct from assertion kills' do
+    formatter = described_class.new
+    allow(execution_result).to receive(:exception).and_return(RuntimeError.new('group hook failed'))
+    formatter.example_failed(double('notification', example: example))
+
+    expect(formatter.outcomes({ example => test })).to include(
+      hash_including('status' => 'infrastructure_error', 'test_id' => 'rspec:stable')
     )
   end
 end
