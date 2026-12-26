@@ -55,6 +55,7 @@ RSpec.describe Mutant::Integration::Null do
       should eql(
         Mutant::Result::Test.new(
           output:  '',
+          output_truncated: false,
           outcomes: Mutant::EMPTY_ARRAY,
           passed:  true,
           runtime: 0.0,

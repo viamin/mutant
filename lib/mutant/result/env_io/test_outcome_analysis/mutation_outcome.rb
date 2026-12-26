@@ -25,8 +25,10 @@ module Mutant
                 'kind'              => mutation.class::SYMBOL,
                 'expected_outcome'  => mutation.class::TEST_PASS_SUCCESS ? 'pass' : 'failure',
                 'subject'           => mutation.subject.identification,
-                'source_digest'     => Digest::SHA256.hexdigest(mutation.source),
-                'selected_tests'    => result ? result.tests.map(&:id) : EMPTY_ARRAY,
+                'source_digest'       => Digest::SHA256.hexdigest(mutation.source),
+                'collection_duration' => result&.runtime,
+                'output_truncated'    => result&.output_truncated || false,
+                'selected_tests'      => result ? result.tests.map(&:id) : EMPTY_ARRAY,
                 'outcomes'          => outcomes(mutation),
                 'collection_status' => collection_status
               }

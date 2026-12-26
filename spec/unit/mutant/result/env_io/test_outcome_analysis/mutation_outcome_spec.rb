@@ -26,6 +26,7 @@ RSpec.describe Mutant::Result::Env::IO::TestOutcomeAnalysis::MutationOutcome do
   let(:test_result) do
     Mutant::Result::Test.new(
       output:   '',
+      output_truncated: false,
       outcomes: outcomes,
       passed:   false,
       runtime:  0.1,
@@ -48,6 +49,16 @@ RSpec.describe Mutant::Result::Env::IO::TestOutcomeAnalysis::MutationOutcome do
     )
   end
 
+  context 'with truncated formatter output' do
+    let(:test_result) do
+      super().with(output_truncated: true)
+    end
+
+    it 'records the bounded output as incomplete evidence' do
+      expect(serialized).to include('output_truncated' => true)
+    end
+  end
+
   context 'with a pending example' do
     let(:outcomes) { [{ 'status' => 'pending', 'test_id' => test_a.id }] }
     let(:executed_tests) { [test_a] }
@@ -65,7 +76,11 @@ end
 RSpec.describe Mutant::Result::Env::IO::TestOutcomeAnalysis do
   subject(:serialized) { described_class.new(env_result, 'abc123').call }
 
-  let(:analysis) { Mutant::TestOutcomeAnalysis.new(max_mutations: 1, max_tests: 2, max_workers: 1, max_seconds: 1) }
+  let(:analysis) do
+    Mutant::TestOutcomeAnalysis.new(
+      max_mutations: 1, max_output_bytes: 100, max_tests: 2, max_workers: 1, max_seconds: 1
+    )
+  end
   let(:config) { instance_double(Mutant::Config, integration: double(name: 'rspec'), test_outcome_analysis: analysis) }
   let(:env) { instance_double(Mutant::Env, config: config, mutations: [mutation, Object.new]) }
   let(:subject_model) { Struct.new(:identification, :source).new('Example#call', 'def call; 1; end') }
@@ -88,6 +103,7 @@ RSpec.describe Mutant::Result::Env::IO::TestOutcomeAnalysis do
   let(:test_result) do
     Mutant::Result::Test.new(
       output:   '',
+      output_truncated: false,
       outcomes: [{ 'status' => 'failed', 'test_id' => test.id }],
       passed:   false,
       runtime:  0.1,
@@ -103,11 +119,18 @@ RSpec.describe Mutant::Result::Env::IO::TestOutcomeAnalysis do
   end
   let(:env_result) { instance_double(Mutant::Result::Env, env: env, subject_results: [subject_result]) }
 
-  it 'marks a bounded mutation collection as incomplete in format version one' do
+  it 'exports collection duration and the derivation of unallocated overhead' do
     expect(serialized).to include(
-      'format_version'    => 1,
+      'format_version'    => 2,
       'analysis_complete' => false,
       'skipped_mutations' => 1
     )
+    expect(serialized.fetch('cost_model')).to include(
+      'collection_duration'       => 0.1,
+      'observed_example_duration' => 0.0,
+      'overhead_duration'         => 0.1,
+      'overhead_derivation'       => 'collection_duration - observed_example_duration'
+    )
+    expect(serialized.fetch('mutations').first).to include('collection_duration' => 0.1)
   end
 end

@@ -78,6 +78,7 @@ RSpec.describe Mutant::Reporter::CLI::Printer::EnvProgress do
         super().with(
           test_outcome_analysis: Mutant::TestOutcomeAnalysis.new(
             max_mutations: 1,
+            max_output_bytes: 100,
             max_tests:     1,
             max_workers:   1,
             max_seconds:   1

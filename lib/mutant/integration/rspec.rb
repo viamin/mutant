@@ -38,7 +38,7 @@ module Mutant
         @state = State.new(
           examples:  RspecSupport::Examples.build(expression_parser: expression_parser, world: RSpec.world),
           formatter: RspecSupport::OutcomeFormatter.new,
-          output:    StringIO.new,
+          output:    build_output,
           runner:    RSpec::Core::Runner.new(RSpec::Core::ConfigurationOptions.new(cli_options))
         )
       end
@@ -79,17 +79,20 @@ module Mutant
         output.rewind
 
         Result::Test.new(
-          output:  output.read,
-          outcomes: outcomes(selected_tests),
-          passed:  passed,
-          runtime: Timer.now - start,
-          tests:   test_outcome_analysis? ? selected_tests : tests
+          output:           output.read,
+          output_truncated: output_truncated?,
+          outcomes:         outcomes(selected_tests),
+          passed:           passed,
+          runtime:          Timer.now - start,
+          tests:            test_outcome_analysis? ? selected_tests : tests
         )
       end
 
       def output
         state.output
       end
+
+      def output_truncated? = test_outcome_analysis? && output.truncated?
 
       def formatter
         state.formatter
@@ -103,6 +106,16 @@ module Mutant
         return Float::INFINITY unless test_outcome_analysis?
 
         config.test_outcome_analysis.max_tests
+      end
+
+      def max_output_bytes
+        config.test_outcome_analysis.max_output_bytes
+      end
+
+      def build_output
+        return StringIO.new unless test_outcome_analysis?
+
+        RspecSupport::LimitedOutput.new(max_output_bytes)
       end
 
       def outcomes(selected_tests)
@@ -286,6 +299,32 @@ module Mutant
           return 'failed' if exception.is_a?(RSpec::Expectations::ExpectationNotMetError)
 
           'infrastructure_error'
+        end
+      end
+
+      # Captures formatter output without allowing failing examples to grow the
+      # per-mutation result beyond the configured analysis budget.
+      class LimitedOutput < StringIO
+        attr_reader :truncated
+
+        def initialize(limit)
+          super()
+          @limit     = limit
+          @truncated = false
+        end
+
+        def truncated? = truncated
+
+        def write(string)
+          @truncated ||= string.bytesize > remaining
+          super(string.byteslice(0, remaining)) unless remaining.zero?
+          string.bytesize
+        end
+
+      private
+
+        def remaining
+          @limit - size
         end
       end
 

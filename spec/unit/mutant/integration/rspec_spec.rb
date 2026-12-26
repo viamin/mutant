@@ -173,6 +173,7 @@ RSpec.describe Mutant::Integration::Rspec do
         expect(result).to eql(
           Mutant::Result::Test.new(
             output:  'the-test-output',
+            output_truncated: false,
             outcomes: [],
             passed:  false,
             runtime: 0.0,
@@ -197,6 +198,7 @@ RSpec.describe Mutant::Integration::Rspec do
         expect(result).to eql(
           Mutant::Result::Test.new(
             output:  'the-test-output',
+            output_truncated: false,
             outcomes: [],
             passed:  true,
             runtime: 0.0,
@@ -333,6 +335,19 @@ RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
 
   def examples_for(group)
     group.examples + group.descendants.flat_map(&:examples)
+  end
+end
+
+RSpec.describe Mutant::Integration::RspecSupport::LimitedOutput do
+  it 'bounds captured output and records truncation' do
+    output = described_class.new(4)
+
+    expect(output.write('abc')).to eql(3)
+    expect(output.write('def')).to eql(3)
+    output.rewind
+
+    expect(output.read).to eql('abcd')
+    expect(output).to be_truncated
   end
 end
 

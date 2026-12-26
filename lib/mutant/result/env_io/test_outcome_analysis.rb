@@ -23,10 +23,10 @@ module Mutant
             analysis = config.test_outcome_analysis
 
             {
-              'format_version'    => 1,
+              'format_version'    => 2,
               'provenance'        => provenance,
               'limits'            => analysis.to_h.transform_keys(&:to_s),
-              'cost_model'        => COST_MODEL,
+              'cost_model'        => cost_model,
               'analysis_complete' => skipped_mutations.zero?,
               'skipped_mutations' => skipped_mutations,
               'mutations'         => serialize_mutations(analysis.max_mutations)
@@ -49,6 +49,31 @@ module Mutant
 
           def all_mutation_results
             env_result.subject_results.flat_map(&:mutation_results)
+          end
+
+          def cost_model
+            COST_MODEL.merge(
+              'collection_duration'       => collection_duration,
+              'observed_example_duration' => observed_example_duration,
+              'overhead_duration'         => collection_duration - observed_example_duration,
+              'overhead_derivation'       => 'collection_duration - observed_example_duration'
+            )
+          end
+
+          def collection_duration
+            test_results.sum(&:runtime)
+          end
+
+          def observed_example_duration
+            test_results.sum { |result| result.outcomes.sum { |outcome| outcome.fetch('duration', 0.0) } }
+          end
+
+          def test_results
+            all_mutation_results.filter_map do |mutation_result|
+              isolation = mutation_result.isolation_result
+              value = isolation.value if isolation.success?
+              value if value.instance_of?(Result::Test)
+            end
           end
 
           # Mutations in the full universe that were never attempted because

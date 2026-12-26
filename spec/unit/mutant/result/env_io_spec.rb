@@ -483,7 +483,11 @@ RSpec.describe Mutant::Result::Env::IO do
   end
 
   context 'with bounded test outcome analysis' do
-    let(:analysis) { Mutant::TestOutcomeAnalysis.new(max_mutations: 4, max_tests: 2, max_workers: 1, max_seconds: 1) }
+    let(:analysis) do
+      Mutant::TestOutcomeAnalysis.new(
+        max_mutations: 4, max_output_bytes: 100, max_tests: 2, max_workers: 1, max_seconds: 1
+      )
+    end
     let(:config) do
       instance_double(
         Mutant::Config,

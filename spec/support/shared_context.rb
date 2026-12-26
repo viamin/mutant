@@ -134,7 +134,8 @@ module SharedContext
         outcomes: Mutant::EMPTY_ARRAY,
         passed:  false,
         runtime: 1.0,
-        output:  'mutation a test result output'
+        output:  'mutation a test result output',
+        output_truncated: false
       )
     end
 
@@ -144,7 +145,8 @@ module SharedContext
         outcomes: Mutant::EMPTY_ARRAY,
         passed:  false,
         runtime: 1.0,
-        output:  'mutation b test result output'
+        output:  'mutation b test result output',
+        output_truncated: false
       )
     end
 
