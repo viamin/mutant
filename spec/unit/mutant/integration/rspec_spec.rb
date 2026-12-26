@@ -343,7 +343,9 @@ RSpec.describe Mutant::Integration::RspecSupport::LimitedOutput do
     output = described_class.new(4)
 
     expect(output.write('abc')).to eql(3)
-    expect(output.write('def')).to eql(3)
+    expect(output.write('d')).to eql(1)
+    expect(output).not_to be_truncated
+    expect(output.write('ef')).to eql(2)
     output.rewind
 
     expect(output.read).to eql('abcd')

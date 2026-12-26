@@ -104,7 +104,7 @@ RSpec.describe Mutant::Result::Env::IO::TestOutcomeAnalysis do
     Mutant::Result::Test.new(
       output:   '',
       output_truncated: false,
-      outcomes: [{ 'status' => 'failed', 'test_id' => test.id }],
+      outcomes: [{ 'duration' => 0.05, 'status' => 'failed', 'test_id' => test.id }],
       passed:   false,
       runtime:  0.1,
       tests:    [test]
@@ -127,8 +127,8 @@ RSpec.describe Mutant::Result::Env::IO::TestOutcomeAnalysis do
     )
     expect(serialized.fetch('cost_model')).to include(
       'collection_duration'       => 0.1,
-      'observed_example_duration' => 0.0,
-      'overhead_duration'         => 0.1,
+      'observed_example_duration' => 0.05,
+      'overhead_duration'         => 0.05,
       'overhead_derivation'       => 'collection_duration - observed_example_duration'
     )
     expect(serialized.fetch('mutations').first).to include('collection_duration' => 0.1)

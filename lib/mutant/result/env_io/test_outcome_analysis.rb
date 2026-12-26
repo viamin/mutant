@@ -12,6 +12,15 @@ module Mutant
         class TestOutcomeAnalysis
           include Concord.new(:env_result, :ref)
 
+          class ResultDuration
+            include Concord.new(:result)
+
+            def call
+              result.outcomes.sum { |outcome| outcome.fetch('duration', 0.0) }
+            end
+          end
+          private_constant :ResultDuration
+
           COST_MODEL = {
             'process_boot'          => 'unknown',
             'shared_group_fixtures' => 'unknown',
@@ -65,7 +74,7 @@ module Mutant
           end
 
           def observed_example_duration
-            test_results.sum { |result| result.outcomes.sum { |outcome| outcome.fetch('duration', 0.0) } }
+            test_results.sum { |result| ResultDuration.new(result).call }
           end
 
           def test_results
