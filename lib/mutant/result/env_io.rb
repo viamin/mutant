@@ -28,6 +28,7 @@ module Mutant
           killed, alive, errored = classify_mutations
 
           {
+            'format_version'    => 2,
             'ran_at'            => ts,
             'git_ref'           => ref,
             'since'             => config.since_revision,
@@ -37,7 +38,11 @@ module Mutant
             'errored'           => errored.length,
             'alive_mutations'   => alive.map(&method(:serialize_alive)),
             'errored_mutations' => errored.map(&method(:serialize_errored))
-          }
+          }.tap do |result|
+            next unless config.test_outcome_analysis?
+
+            add_test_outcome_analysis(result, ref)
+          end
         end
 
         def config
@@ -53,6 +58,18 @@ module Mutant
 
         def all_mutation_results
           env_result.subject_results.flat_map(&:mutation_results)
+        end
+
+        def add_test_outcome_analysis(result, ref)
+          analysis = TestOutcomeAnalysis.new(env_result, ref).call
+
+          result.merge!(
+            'analysis_complete'     => analysis.fetch('analysis_complete'),
+            'executed_mutations'    => all_mutation_results.length,
+            'skipped_mutations'     => analysis.fetch('skipped_mutations'),
+            'test_outcome_analysis' => analysis,
+            'total_mutations'       => env_result.env.mutations.length
+          )
         end
 
         def serialize_alive(mutation_result)

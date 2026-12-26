@@ -26,6 +26,12 @@ RSpec.describe Mutant::Integration do
 
     it { should be(Mutant::Integration::Null) }
   end
+
+  describe '.supports_test_outcome_analysis?' do
+    subject { class_under_test.supports_test_outcome_analysis? }
+
+    it { should be(false) }
+  end
 end
 
 RSpec.describe Mutant::Integration::Null do
@@ -49,6 +55,8 @@ RSpec.describe Mutant::Integration::Null do
       should eql(
         Mutant::Result::Test.new(
           output:  '',
+          output_truncated: false,
+          outcomes: Mutant::EMPTY_ARRAY,
           passed:  true,
           runtime: 0.0,
           tests:   tests

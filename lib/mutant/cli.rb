@@ -128,6 +128,7 @@ module Mutant
 
       parse_match_expressions(option_parser.parse!(sanitized_arguments))
       apply_env_defaults if apply_jobs_env_defaults?
+      validate_test_outcome_analysis
     rescue OptionParser::ParseError => error
       raise(Error, error)
     end

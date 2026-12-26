@@ -38,6 +38,15 @@ module Mutant
         opts.separator('Options:')
 
         opts.on('--use INTEGRATION', 'Use INTEGRATION to kill mutations', &method(:setup_integration))
+        opts.on('--test-outcomes', 'Collect bounded per-example RSpec mutation outcomes') do
+          with(test_outcome_analysis: TestOutcomeAnalysis::DEFAULT)
+        end
+      end
+
+      def validate_test_outcome_analysis
+        return unless config.test_outcome_analysis? && !config.integration.supports_test_outcome_analysis?
+
+        raise Error, '--test-outcomes requires --use rspec, the configured integration does not support it'
       end
 
       def add_filter_options(opts)

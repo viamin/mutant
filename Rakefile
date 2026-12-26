@@ -56,6 +56,15 @@ namespace :metrics do
     Mutant::CLI::Options#add_mutation_options
     Mutant::CLI::Options#enable_fail_fast
     Mutant::CLI::Options#setup_integration
+    Mutant::Config#test_outcome_analysis?
+    Mutant::Integration::Rspec*
+    Mutant::Integration::RspecSupport::Examples#available_examples
+    Mutant::Integration::RspecSupport::OutcomeFormatter*
+    Mutant::Reporter::CLI::Printer::EnvProgress#report_test_outcome_analysis_truncation
+    Mutant::Result::Env::IO#add_test_outcome_analysis
+    Mutant::Result::Env::IO::TestOutcomeAnalysis*
+    Mutant::Runner#jobs
+    Mutant::Runner#mutations
   ].freeze
 
   task :rubocop do

@@ -26,12 +26,17 @@ module Mutant
       :requires,
       :results_dir,
       :since_revision,
+      :test_outcome_analysis,
       :thread,
       :zombie
     )
 
     %i[fail_fast zombie].each do |name|
       define_method(:"#{name}?") { public_send(name) }
+    end
+
+    def test_outcome_analysis?
+      !test_outcome_analysis.nil?
     end
 
   end # Config

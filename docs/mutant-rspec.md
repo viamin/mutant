@@ -17,6 +17,39 @@ To add mutant to your rspec code base you need to:
    gem 'mutant-rspec'
    ```
 
+## Opt-in per-example mutation evidence
+
+`--test-outcomes` records bounded, per-example RSpec observations in the normal
+results YAML under `test_outcome_analysis`. It is intended for reviewing costly,
+overlapping examples; it does not change normal mutation gating unless explicitly
+enabled.
+
+```sh
+bundle exec mutant run --use rspec --test-outcomes --results-dir .mutant/results 'YourLibrary*'
+```
+
+The export is versioned and includes source revision/content-bound mutation IDs,
+stable RSpec location/description hashes, selected-test provenance, mutation kind
+and expected result, example durations, and observed statuses. RSpec runs the
+selected examples without `--fail-fast` in this mode so later examples are still
+observed after an assertion kill. Normal runs retain the existing fail-fast
+execution path.
+
+Collection is bounded to 100 mutations, 100 selected examples per mutation, one
+worker, and five minutes per mutation. Exhausted or aborted work remains in the
+export as `timeout`, `not_run_due_to_early_termination`, `process_abort`, or
+`infrastructure_error`; missing data is unknown, never a survival result. A
+failed neutral control is emitted as `baseline_failure` and invalidates any
+redundancy recommendation, as does an empty selection for a requested scope.
+
+Per-example durations include only example execution. Boot, group fixtures and
+teardown are shared costs and must not be treated as independently additive.
+Equal observed kill sets are evidence for review, not proof of semantic
+equivalence or a globally optimal reduction. Review security, concurrency,
+tenant/persistence, boundary and integration contracts. Re-run any proposed
+reduction against the original suite on the same mutation universe before using
+it.
+
 2. Run mutant against the rspec integration
 
    ```sh

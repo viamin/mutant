@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'mutant/integration/rspec'
+require 'rspec/core/sandbox'
 
 RSpec.describe Mutant::Integration::Rspec do
   let(:object) { described_class.new(Mutant::Config::DEFAULT) }
@@ -41,6 +42,12 @@ RSpec.describe Mutant::Integration::Rspec do
       .and_return(example_collection)
 
     allow(Mutant::Timer).to receive_messages(now: Mutant::Timer.now)
+  end
+
+  describe '.supports_test_outcome_analysis?' do
+    subject { described_class.supports_test_outcome_analysis? }
+
+    it { should be(true) }
   end
 
   describe '.new', mutant_expression: 'Mutant::Integration::Rspec#initialize' do
@@ -166,6 +173,8 @@ RSpec.describe Mutant::Integration::Rspec do
         expect(result).to eql(
           Mutant::Result::Test.new(
             output:  'the-test-output',
+            output_truncated: false,
+            outcomes: [],
             passed:  false,
             runtime: 0.0,
             tests:   tests
@@ -189,6 +198,8 @@ RSpec.describe Mutant::Integration::Rspec do
         expect(result).to eql(
           Mutant::Result::Test.new(
             output:  'the-test-output',
+            output_truncated: false,
+            outcomes: [],
             passed:  true,
             runtime: 0.0,
             tests:   tests
@@ -217,6 +228,140 @@ RSpec.describe Mutant::Integration::Rspec do
         expect(result.tests).to be(tests)
       end
     end
+  end
+end
+
+RSpec.describe Mutant::Integration::RspecSupport::OutcomeFormatter do
+  let(:example_group) { double('example group', metadata: { full_description: 'shared group' }) }
+  let(:execution_result) do
+    double('execution result', exception: RSpec::Expectations::ExpectationNotMetError.new, run_time: 0.25)
+  end
+  let(:example) { double('example', example_group: example_group, execution_result: execution_result) }
+  let(:test) { Mutant::Test.new(id: 'rspec:stable', expressions: [parse_expression('*')]) }
+
+  it 'records completed examples and represents missing observations as unknown work' do
+    formatter = described_class.new
+    formatter.example_failed(double('notification', example: example))
+
+    expect(formatter.outcomes({ example => test })).to eql(
+      [{ 'duration' => 0.25, 'group' => 'shared group', 'status' => 'failed', 'test_id' => 'rspec:stable' }]
+    )
+
+    expect(formatter.outcomes({ double('unrun example') => test })).to eql(
+      [{ 'status' => 'not_run_due_to_early_termination', 'test_id' => 'rspec:stable' }]
+    )
+  end
+
+  it 'marks observations omitted after a deadline as timeout' do
+    formatter = described_class.new
+    formatter.timeout!
+
+    expect(formatter.outcomes({ example => test })).to eql(
+      [{ 'status' => 'timeout', 'test_id' => 'rspec:stable' }]
+    )
+  end
+
+  it 'keeps non-expectation failures distinct from assertion kills' do
+    formatter = described_class.new
+    allow(execution_result).to receive(:exception).and_return(RuntimeError.new('group hook failed'))
+    formatter.example_failed(double('notification', example: example))
+
+    expect(formatter.outcomes({ example => test })).to include(
+      hash_including('status' => 'infrastructure_error', 'test_id' => 'rspec:stable')
+    )
+  end
+
+  it 'collects overlap, unique kills, hook failures, timeouts, and unexecuted examples from RSpec' do
+    expect(outcomes_for(:overlap).values.tally).to eql('failed' => 2, 'passed' => 3)
+    expect(outcomes_for(:unique).values.tally).to eql('failed' => 1, 'passed' => 4)
+    expect(expensive_outcome(:overlap).fetch('duration')).to be_positive
+    expect(outcomes_for(:hook_failure).values.last).to eql('infrastructure_error')
+    expect(outcomes_for(:timeout).values).to include('timeout')
+    expect(outcomes_for(:overlap, ['--fail-fast', '--order', 'defined']).values.tally).to eql(
+      'failed' => 1,
+      'not_run_due_to_early_termination' => 4
+    )
+  end
+
+  def outcomes_for(mutation, options = [])
+    outcome_observations(mutation, options).transform_values { |outcome| outcome.fetch('status') }
+  end
+
+  def expensive_outcome(mutation)
+    outcome_observations(mutation).fetch('expensive without observed kill')
+  end
+
+  def outcome_observations(mutation, options = [])
+    RSpec::Core::Sandbox.sandboxed do |configuration|
+      formatter = Mutant::Integration::RspecSupport::OutcomeFormatter.new
+      configuration.add_formatter(formatter)
+      state = { mutation: mutation }
+      group = RSpec.describe('outcome fixture') do
+        it('overlap one') { expect(state.fetch(:mutation)).not_to eql(:overlap) }
+        it('overlap two') { expect(state.fetch(:mutation)).not_to eql(:overlap) }
+        it('unique') { expect(state.fetch(:mutation)).not_to eql(:unique) }
+        it('expensive without observed kill') do
+          10_000.times(&:hash)
+          expect(state.fetch(:mutation)).not_to eql(:never)
+        end
+
+        context 'with a group hook' do
+          before { raise 'hook failure' if state.fetch(:mutation).eql?(:hook_failure) }
+
+          it('records the hook failure') { loop {} if state.fetch(:mutation).eql?(:timeout) }
+        end
+      end
+      runner = RSpec::Core::Runner.new(RSpec::Core::ConfigurationOptions.new(options))
+      runner.send(:configure, $stderr, StringIO.new)
+      configuration.filter_manager.inclusions.clear
+      if mutation.eql?(:timeout)
+        Timeout.timeout(0.01) { runner.run_specs([group]) }
+      else
+        runner.run_specs([group])
+      end
+
+      observations_for(formatter, group)
+    end
+  end
+
+  def observations_for(formatter, group)
+    formatter.outcomes(examples_for(group).to_h { |example| [example, test_for(example)] })
+      .to_h { |outcome| [outcome.fetch('test_id'), outcome] }
+  end
+
+  def test_for(example)
+    Mutant::Test.new(id: example.metadata.fetch(:description), expressions: [parse_expression('*')])
+  end
+
+  def examples_for(group)
+    group.examples + group.descendants.flat_map(&:examples)
+  end
+end
+
+RSpec.describe Mutant::Integration::RspecSupport::LimitedOutput do
+  it 'does not truncate output which exactly fills the remaining buffer' do
+    output = described_class.build(4)
+
+    expect(output.truncated?).to be(false)
+    expect(output.write('abc')).to eql(3)
+    expect(output.write('d')).to eql(1)
+    expect(output).not_to be_truncated
+    output.rewind
+
+    expect(output.read).to eql('abcd')
+  end
+
+  it 'does not write again after the buffer is full' do
+    output = described_class.build(4)
+
+    output.write('abc')
+    output.write('d')
+
+    expect(output.write('ef')).to eql(2)
+    output.rewind
+
+    expect(output.read).to eql('abcd')
+    expect(output).to be_truncated
   end
 end
 
@@ -288,6 +433,11 @@ RSpec.describe Mutant::Integration::RspecSupport::CoverMatcher do
 end
 
 RSpec.describe Mutant::Integration::RspecSupport::Examples do
+  def test_id(location, description)
+    digest = Digest::SHA256.hexdigest([location, description].join("\0"))
+    "rspec:#{digest}:#{location}/#{description}"
+  end
+
   subject(:examples) do
     described_class.build(
       expression_parser: Mutant::Config::DEFAULT.expression_parser,
@@ -472,30 +622,30 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
       expect(examples.all_tests).to eql(
         [
           Mutant::Test.new(
-            id:         "rspec:0:#{source_path}:3/example-a-full-description",
+            id:         test_id("#{source_path}:3", 'example-a-full-description'),
             expressions: [parse_expression('*')]
           ),
           Mutant::Test.new(
-            id:         "rspec:1:#{source_path}:6/ignored by cover matcher",
+            id:         test_id("#{source_path}:6", 'ignored by cover matcher'),
             expressions: [parse_expression('Example::CoveredByString')]
           ),
           Mutant::Test.new(
-            id:         "rspec:2:#{source_path}:10/ignored by string annotation",
+            id:         test_id("#{source_path}:10", 'ignored by string annotation'),
             expressions: [parse_expression('Example::ExplicitString')]
           ),
           Mutant::Test.new(
-            id:         "rspec:3:#{source_path}:11/consolidated example",
+            id:         test_id("#{source_path}:11", 'consolidated example'),
             expressions: [
               parse_expression('Example::ConsolidatedFirst'),
               parse_expression('Example::ConsolidatedSecond')
             ]
           ),
           Mutant::Test.new(
-            id:         "rspec:4:#{source_path}:18/ignored by cover matcher",
+            id:         test_id("#{source_path}:18", 'ignored by cover matcher'),
             expressions: [parse_expression('Example::CoveredByConstant')]
           ),
           Mutant::Test.new(
-            id:         "rspec:5:#{source_path}:19/Example::ExplicitConstant",
+            id:         test_id("#{source_path}:19", 'Example::ExplicitConstant'),
             expressions: [parse_expression('Example::ExplicitConstant')]
           )
         ]
@@ -547,10 +697,10 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
         }
       )
 
-      expect(examples.send(:parse_test, example, 3)).to eql(
+      expect(examples.send(:parse_test, example)).to eql(
         Mutant::Test.new(
           expressions: [parse_expression('Example')],
-          id:          'rspec:3:spec/example_spec.rb:12/Example description'
+          id:         test_id('spec/example_spec.rb:12', 'Example description')
         )
       )
     end
@@ -564,7 +714,7 @@ RSpec.describe Mutant::Integration::RspecSupport::Examples do
         }
       )
 
-      expect(examples.send(:parse_test, example, 3)).to be_instance_of(Mutant::Test)
+      expect(examples.send(:parse_test, example)).to be_instance_of(Mutant::Test)
     end
   end
 end

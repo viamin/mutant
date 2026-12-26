@@ -10,52 +10,52 @@ module Mutant
 
       EXIT_SUCCESS         = 0
       CLI_OPTIONS          = IceNine.deep_freeze(%w[spec --fail-fast])
+      ANALYSIS_CLI_OPTIONS = IceNine.deep_freeze(%w[spec])
 
       private_constant(*constants(false))
 
+      # Test if integration supports bounded per-example test outcome analysis
+      #
+      # @return [Boolean]
+      def self.supports_test_outcome_analysis?
+        true
+      end
+
       class State
-        define_method(:initialize) do |examples:, output:, runner:|
+        define_method(:initialize) do |examples:, formatter:, output:, runner:|
           @examples = examples
+          @formatter = formatter
           @output   = output
           @runner   = runner
         end
 
-        attr_reader :examples, :output, :runner
+        attr_reader :examples, :formatter, :output, :runner
       end
       private_constant :State
 
       define_method(:initialize) do |*arguments|
         super(*arguments)
         @state = State.new(
-          examples: RspecSupport::Examples.build(expression_parser: expression_parser, world: RSpec.world),
-          output:   StringIO.new,
-          runner:   RSpec::Core::Runner.new(RSpec::Core::ConfigurationOptions.new(CLI_OPTIONS))
+          examples:  RspecSupport::Examples.build(expression_parser: expression_parser, world: RSpec.world),
+          formatter: RspecSupport::OutcomeFormatter.new,
+          output:    build_output,
+          runner:    RSpec::Core::Runner.new(RSpec::Core::ConfigurationOptions.new(cli_options))
         )
       end
 
       def setup
         RSpec::Matchers.prepend(RspecSupport::Matchers)
+        RSpec.configuration.add_formatter(formatter) if test_outcome_analysis?
         runner.setup($stderr, output)
         self
       end
       memoize :setup
 
-      # rubocop:disable MethodLength
       def call(tests)
-        selected_examples = tests.map(&examples.method(:fetch))
-        examples.filter(selected_examples)
-        start = Timer.now
-        passed = run_specs.equal?(EXIT_SUCCESS)
-        output.rewind
+        selected_tests = selected_tests(tests)
+        filter(selected_tests)
 
-        result_attributes = {
-          output:  output.read,
-          passed:  passed,
-          runtime: Timer.now - start,
-          tests:   tests
-        }
-
-        Result::Test.new(result_attributes)
+        build_result(selected_tests, tests)
       end
 
       def all_tests
@@ -65,8 +65,67 @@ module Mutant
 
     private
 
+      def selected_tests(tests)
+        test_outcome_analysis? ? tests.first(max_tests) : tests
+      end
+
+      def filter(tests)
+        examples.filter(tests.map(&examples.method(:fetch)))
+      end
+
+      def build_result(selected_tests, tests)
+        start = Timer.now
+        passed = run_specs.equal?(EXIT_SUCCESS)
+        output.rewind
+
+        Result::Test.new(
+          output:           output.read,
+          output_truncated: output_truncated?,
+          outcomes:         outcomes(selected_tests),
+          passed:           passed,
+          runtime:          Timer.now - start,
+          tests:            test_outcome_analysis? ? selected_tests : tests
+        )
+      end
+
       def output
         state.output
+      end
+
+      def output_truncated? = test_outcome_analysis? && output.truncated?
+
+      def formatter
+        state.formatter
+      end
+
+      def cli_options
+        test_outcome_analysis? ? ANALYSIS_CLI_OPTIONS : CLI_OPTIONS
+      end
+
+      def max_tests
+        return Float::INFINITY unless test_outcome_analysis?
+
+        config.test_outcome_analysis.max_tests
+      end
+
+      def max_output_bytes
+        config.test_outcome_analysis.max_output_bytes
+      end
+
+      def build_output
+        return StringIO.new unless test_outcome_analysis?
+
+        RspecSupport::LimitedOutput.build(max_output_bytes)
+      end
+
+      def outcomes(selected_tests)
+        return EMPTY_ARRAY unless test_outcome_analysis?
+
+        formatter.outcomes(selected_tests.map { |test| [examples.fetch(test), test] }.to_h)
+      end
+
+      def test_outcome_analysis?
+        config.test_outcome_analysis?
       end
 
       def runner
@@ -78,9 +137,14 @@ module Mutant
       end
 
       def run_specs
-        runner.run_specs(examples.ordered_groups)
+        return runner.run_specs(examples.ordered_groups) unless test_outcome_analysis?
+
+        Timeout.timeout(config.test_outcome_analysis.max_seconds) { runner.run_specs(examples.ordered_groups) }
       rescue SystemExit => exception
         exception.status
+      rescue Timeout::Error
+        formatter.timeout!
+        1
       end
 
       attr_reader :state
@@ -92,7 +156,7 @@ module Mutant
       DESCRIPTION_CANDIDATE = /\A(?<expression>[^ ]+)(?: )?/.freeze
       EXAMPLE_METHODS     = IceNine.deep_freeze(%i[example it scenario specify])
       EXPECTATION_METHODS = IceNine.deep_freeze(%i[not_to to to_not])
-      TEST_ID_FORMAT      = 'rspec:%<index>d:%<location>s/%<description>s'
+      TEST_ID_FORMAT      = 'rspec:%<digest>s:%<location>s/%<description>s'
 
       def self.cover_annotation?(expected)
         case expected
@@ -167,30 +231,104 @@ module Mutant
         def available_examples
           world
             .example_groups
-            .flat_map(&:descendants)
+            .flat_map { |example_group| [example_group, *example_group.descendants] }
             .flat_map(&:examples)
             .select { |example| example.metadata.fetch(:mutant, true) }
         end
 
         def index
-          @index ||= available_examples.each_with_index.each_with_object({}) do |(example, example_index), tests|
-            tests[parse_test(example, example_index)] = example
+          @index ||= available_examples.each_with_object({}) do |example, tests|
+            tests[parse_test(example)] = example
           end
         end
 
-        def parse_test(example, example_index)
-          metadata = example.metadata
+        def parse_test(example)
+          metadata    = example.metadata
+          location    = metadata.fetch(:location)
+          description = metadata.fetch(:full_description)
 
-          test_attributes = {
+          Test.new(
             expressions: resolver.(metadata),
-            id:          TEST_ID_FORMAT % {
-              index:       example_index,
-              location:    metadata.fetch(:location),
-              description: metadata.fetch(:full_description)
+            id:         TEST_ID_FORMAT % {
+              digest:      Digest::SHA256.hexdigest([location, description].join("\0")),
+              location:    location,
+              description: description
             }
-          }
+          )
+        end
+      end
 
-          Test.new(test_attributes)
+      # Records RSpec notifications without changing how RSpec runs examples.
+      class OutcomeFormatter
+        RSpec::Core::Formatters.register(self, :example_failed, :example_passed, :example_pending)
+
+        def initialize(*)
+          @events = {}
+          @incomplete_status = 'not_run_due_to_early_termination'
+        end
+
+        def example_failed(notification) = record(notification.example, failure_status(notification.example))
+        def example_passed(notification) = record(notification.example, 'passed')
+        def example_pending(notification) = record(notification.example, 'pending')
+
+        def outcomes(index)
+          index.map do |example, test|
+            @events.fetch(example) { { 'status' => @incomplete_status } }
+              .merge('test_id' => test.id)
+          end
+        end
+
+        def timeout!
+          @incomplete_status = 'timeout'
+        end
+
+      private
+
+        def record(example, status)
+          @events[example] = {
+            'duration' => example.execution_result.run_time,
+            'group'    => example.example_group.metadata.fetch(:full_description),
+            'status'   => status
+          }
+        end
+
+        def failure_status(example)
+          exception = example.execution_result.exception
+
+          return 'timeout' if exception.is_a?(Timeout::Error) || exception.is_a?(Timeout::ExitException)
+          return 'failed' if exception.is_a?(RSpec::Expectations::ExpectationNotMetError)
+
+          'infrastructure_error'
+        end
+      end
+
+      # Captures formatter output without allowing failing examples to grow the
+      # per-mutation result beyond the configured analysis budget.
+      class LimitedOutput < StringIO
+        attr_reader :limit, :truncated
+
+        def self.build(limit)
+          new.configure(limit)
+        end
+
+        def configure(limit)
+          @limit     = limit
+          @truncated = false
+          self
+        end
+
+        def truncated? = truncated
+
+        def write(string)
+          @truncated ||= string.bytesize > remaining
+          super(string.byteslice(0, remaining))
+          string.bytesize
+        end
+
+      private
+
+        def remaining
+          limit - size
         end
       end
 

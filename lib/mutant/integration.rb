@@ -23,6 +23,13 @@ module Mutant
       const_get(name.capitalize)
     end
 
+    # Test if integration supports bounded per-example test outcome analysis
+    #
+    # @return [Boolean]
+    def self.supports_test_outcome_analysis?
+      false
+    end
+
     # Perform integration setup
     #
     # @return [self]
@@ -69,6 +76,8 @@ module Mutant
       def call(tests)
         Result::Test.new(
           output:  '',
+          output_truncated: false,
+          outcomes: EMPTY_ARRAY,
           passed:  true,
           runtime: 0.0,
           tests:   tests

@@ -40,9 +40,24 @@ module Mutant
             FORMATS.each do |report, format, value|
               __send__(report, format, __send__(value))
             end
+            report_test_outcome_analysis_truncation
           end
 
         private
+
+          # Warn when test outcome analysis bounded the analyzed mutation universe
+          #
+          # @return [undefined]
+          def report_test_outcome_analysis_truncation
+            return unless env.config.test_outcome_analysis? && amount_mutations > amount_mutation_results
+
+            info(
+              'Test outcome analysis: %s of %s mutations analyzed (%s skipped, universe NOT fully covered)',
+              amount_mutation_results,
+              amount_mutations,
+              amount_mutations - amount_mutation_results
+            )
+          end
 
           # Mutations processed per second
           #

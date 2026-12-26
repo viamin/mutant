@@ -122,6 +122,8 @@ module Mutant
     class Test
       include Result, Anima.new(
         :output,
+        :output_truncated,
+        :outcomes,
         :passed,
         :runtime,
         :tests
