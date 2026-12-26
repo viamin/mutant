@@ -316,8 +316,13 @@ module Mutant
         def truncated? = truncated
 
         def write(string)
+          if remaining.zero?
+            @truncated ||= !string.empty?
+            return string.bytesize
+          end
+
           @truncated ||= string.bytesize > remaining
-          super(string.byteslice(0, remaining)) unless remaining.zero?
+          super(string.byteslice(0, remaining))
           string.bytesize
         end
 
