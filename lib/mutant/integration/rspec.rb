@@ -305,7 +305,7 @@ module Mutant
       # Captures formatter output without allowing failing examples to grow the
       # per-mutation result beyond the configured analysis budget.
       class LimitedOutput < StringIO
-        attr_reader :truncated
+        attr_reader :limit, :truncated
 
         def self.build(limit)
           new.configure(limit)
@@ -328,7 +328,7 @@ module Mutant
       private
 
         def remaining
-          @limit - size
+          limit - size
         end
       end
 
