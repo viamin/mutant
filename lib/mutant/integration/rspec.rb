@@ -115,7 +115,7 @@ module Mutant
       def build_output
         return StringIO.new unless test_outcome_analysis?
 
-        RspecSupport::LimitedOutput.new(max_output_bytes)
+        RspecSupport::LimitedOutput.build(max_output_bytes)
       end
 
       def outcomes(selected_tests)
@@ -307,20 +307,19 @@ module Mutant
       class LimitedOutput < StringIO
         attr_reader :truncated
 
-        def initialize(limit)
-          super()
+        def self.build(limit)
+          new.configure(limit)
+        end
+
+        def configure(limit)
           @limit     = limit
           @truncated = false
+          self
         end
 
         def truncated? = truncated
 
         def write(string)
-          if remaining.zero?
-            @truncated ||= !string.empty?
-            return string.bytesize
-          end
-
           @truncated ||= string.bytesize > remaining
           super(string.byteslice(0, remaining))
           string.bytesize

@@ -340,8 +340,9 @@ end
 
 RSpec.describe Mutant::Integration::RspecSupport::LimitedOutput do
   it 'does not truncate output which exactly fills the remaining buffer' do
-    output = described_class.new(4)
+    output = described_class.build(4)
 
+    expect(output.truncated?).to be(false)
     expect(output.write('abc')).to eql(3)
     expect(output.write('d')).to eql(1)
     expect(output).not_to be_truncated
@@ -351,7 +352,7 @@ RSpec.describe Mutant::Integration::RspecSupport::LimitedOutput do
   end
 
   it 'does not write again after the buffer is full' do
-    output = described_class.new(4)
+    output = described_class.build(4)
 
     output.write('abc')
     output.write('d')
